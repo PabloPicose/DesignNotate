@@ -1,0 +1,12 @@
+node_modules/
+main.js
+dist/
+coverage/
+/Pruebas/
+.obsidian/
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx

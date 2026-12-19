@@ -1,0 +1,220 @@
+.designnotate-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.designnotate input[type="search"] {
+  width: 100%;
+  margin-bottom: 12px;
+}
+
+.designnotate-question-row {
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  margin-bottom: 6px;
+}
+
+.designnotate-question-row > summary,
+.designnotate-impact-row > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.designnotate-question-row > summary::before,
+.designnotate-impact-row > summary::before {
+  content: "";
+  border: 4px solid transparent;
+  border-left-color: var(--text-muted);
+}
+
+.designnotate-question-row[open] > summary::before,
+.designnotate-impact-row[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.designnotate-question-row > :not(summary) {
+  margin: 8px 12px;
+}
+
+.designnotate-row-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.designnotate-badge {
+  font-size: var(--font-smallest);
+  color: var(--text-muted);
+}
+
+.designnotate-row-body {
+  padding: 0 12px 10px;
+}
+
+.designnotate-impact-row {
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.designnotate-impact-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.designnotate-impact-heading h4 {
+  margin: 0;
+}
+
+.designnotate-impact-list {
+  max-height: 14rem;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  margin-top: 8px;
+}
+
+.designnotate-help {
+  position: relative;
+  flex-shrink: 0;
+}
+
+.designnotate-help > button {
+  border-radius: 50%;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+}
+
+.designnotate-tooltip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  width: min(22rem, 70vw);
+  z-index: 10;
+  pointer-events: none;
+  padding: 10px;
+  border-radius: 6px;
+  color: var(--text-normal);
+  background: var(--background-primary);
+  box-shadow: var(--shadow-s);
+}
+
+.designnotate-help:hover .designnotate-tooltip,
+.designnotate-help:focus-within .designnotate-tooltip {
+  display: block;
+}
+
+.designnotate-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.designnotate-error {
+  color: var(--text-error);
+  white-space: pre-wrap;
+}
+
+.designnotate-status {
+  font-weight: 600;
+}
+
+.designnotate-tags {
+  color: var(--text-accent);
+}
+
+.designnotate-question-row pre {
+  overflow-x: auto;
+}
+
+.designnotate-required {
+  color: var(--text-error);
+  margin-left: 4px;
+  font-weight: 700;
+}
+
+.designnotate-questionnaire fieldset {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.designnotate-questionnaire textarea {
+  width: 100%;
+  min-height: 72px;
+}
+
+.designnotate-progress {
+  color: var(--text-muted);
+}
+
+.designnotate-answer-label {
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.designnotate-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.designnotate-choice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--background-modifier-border);
+  border-radius: 8px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.designnotate-choice:has(input:checked) {
+  border-color: var(--interactive-accent);
+  background: var(--background-secondary);
+}
+
+.designnotate-choice:focus-within {
+  outline: 2px solid var(--interactive-accent);
+  outline-offset: 2px;
+}
+
+.designnotate-reason {
+  margin-bottom: 16px;
+}
+
+.designnotate-reason summary {
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.designnotate-impact:not(:empty) {
+  padding: 10px 12px;
+  margin: 12px 0;
+  background: var(--background-secondary);
+}
+
+.designnotate-warning {
+  color: var(--text-warning);
+}
+
+.designnotate-confirmation:not(:empty) {
+  border: 1px solid var(--text-warning);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.designnotate-confirmation button {
+  margin-right: 8px;
+}
