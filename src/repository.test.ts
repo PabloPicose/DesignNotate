@@ -175,6 +175,15 @@ describe("adaptador de Obsidian", () => {
     await expect(new ObsidianDecisionRepository(new App()).load()).rejects.toThrow();
   });
 
+  it("lee DataArray aunque Dataview haga que Array.isArray devuelva true", async () => {
+    const path = write(decision());
+    const array = vi.fn(() => [path]);
+    state.pathsOverride = Object.assign([path], { array });
+    const result = await new ObsidianDecisionRepository(new App()).load();
+    expect(array).toHaveBeenCalledOnce();
+    expect(result.notes.map(note => note.path)).toEqual([path]);
+  });
+
   it("rechaza rutas que no son texto", async () => {
     state.pathsOverride = { array: () => [42] };
     await expect(new ObsidianDecisionRepository(new App()).load()).rejects.toThrow("ruta de nota inválida");

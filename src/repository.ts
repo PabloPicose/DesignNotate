@@ -83,7 +83,8 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     const config = await this.config();
     const paths = new Set<string>();
     const collection = api.pagePaths(`"${config.decisionsFolder}"`);
-    if (!isRecord(collection) || !isCallable(collection.array)) {
+    // Dataview patches Array.isArray to include DataArray, so isRecord rejects valid results.
+    if (typeof collection !== "object" || collection === null || !("array" in collection) || !isCallable(collection.array)) {
       throw new Error("Dataview devolvió una colección de rutas inválida.");
     }
     for (const path of z.array(z.unknown()).parse(collection.array())) {
