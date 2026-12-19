@@ -46,7 +46,7 @@ vi.mock("obsidian", async () => {
     stringifyYaml: yaml.stringify,
     App: class {
       vault = {
-        getMarkdownFiles: () => [...state.files.keys()].map(path => new TFile(path)),
+        getMarkdownFiles: vi.fn(() => [...state.files.keys()].map(path => new TFile(path))),
         getAbstractFileByPath: (path: string) => state.files.has(path) ? new TFile(path) : null,
         read: async (file: TFile) => {
           const content = state.files.get(file.path);
@@ -102,6 +102,21 @@ beforeEach(() => {
 });
 
 describe("adaptador de Obsidian", () => {
+  it("enumera los archivos una sola vez al comprobar varias referencias", async () => {
+    const app = new App();
+    const item = decision();
+    state.files.set("Decisions/trabaja.md", `---\n${stringify({
+      designnotate: item,
+      designnotate_refs: [
+        { kind: "note", path: "ausente.md" },
+        { kind: "note", path: "otra.md" },
+      ],
+    })}---\n`);
+    const result = await new ObsidianDecisionRepository(app).load();
+    expect(result.notes[0]?.referenceStatuses?.map(reference => reference.status)).toEqual(["missing", "missing"]);
+    expect(app.vault.getMarkdownFiles).toHaveBeenCalledTimes(1);
+  });
+
   it("usa una carpeta compartida y rechaza una configuración insegura", async () => {
     const repository = new ObsidianDecisionRepository(new App());
     state.files.set("designnotate.json", JSON.stringify({

@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+
+const { spawnSync } = require("node:child_process");
+const { readFileSync } = require("node:fs");
+
+const lines = readFileSync(0, "utf8").split("\n").filter(Boolean);
+for (const line of lines) {
+  const fields = line.trim().split(/\s+/);
+  if (fields.length !== 4) {
+    console.error("Designnotate: Git proporcionó una referencia de push inválida.");
+    process.exit(1);
+  }
+  const [localRef, objectId, remoteRef] = fields;
+  if (!remoteRef.startsWith("refs/tags/") || localRef === "(delete)") continue;
+  if (!/^[0-9a-f]{40,64}$/.test(objectId)) {
+    console.error(`Designnotate: identificador inválido para ${remoteRef}.`);
+    process.exit(1);
+  }
+  const result = spawnSync("git", ["show", `${objectId}:manifest.json`], { encoding: "utf8" });
+  if (result.status !== 0) {
+    console.error(`Designnotate: no se pudo leer manifest.json de ${remoteRef}: ${result.error?.message ?? result.stderr.trim()}`);
+    process.exit(1);
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(result.stdout);
+  } catch (error) {
+    console.error(`Designnotate: manifest.json inválido en ${remoteRef}: ${error.message}`);
+    process.exit(1);
+  }
+  if (!manifest || typeof manifest.version !== "string" || !manifest.version.trim()) {
+    console.error(`Designnotate: manifest.json en ${remoteRef} no tiene una versión válida.`);
+    process.exit(1);
+  }
+  const tag = remoteRef.slice("refs/tags/".length);
+  if (tag !== manifest.version) {
+    console.error(`Designnotate: la etiqueta remota "${tag}" debe coincidir exactamente con manifest.json: "${manifest.version}" (sin prefijo v).`);
+    process.exit(1);
+  }
+}

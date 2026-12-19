@@ -18,6 +18,24 @@ same files as you. Its permissions and data handling remain your responsibility.
 and [Creating questions](#creating-questions). [AGENTS.md](./AGENTS.md) is a short
 entry point for tools that discover agent instructions automatically.
 
+## Privacy and vault access
+
+- The plugin enumerates Markdown file paths across the vault when loading
+  decisions. It uses them to find decision notes that Dataview has not indexed
+  yet and to detect ambiguous note references. It reads decision notes,
+  `designnotate.json`, and referenced note bodies when checking headings.
+  Tag suggestions may use Obsidian's vault-wide tag cache.
+- **Copiar enlace** and **Copiar informe IA** write to the system clipboard
+  only when clicked; the plugin does not read the clipboard. The report can
+  include the answer, decision ID, revision, reasons, and relative paths.
+  Review that content before sharing it with an assistant.
+- The read-only CLI scans Markdown files throughout the vault for its tag
+  index and note-reference checks on `context`, `validate`, and `preview`,
+  including their bodies.
+  This scan skips `.obsidian`, `node_modules`, and symbolic-link entries, but
+  the decision-folder `exclude` setting does not exclude files from that scan.
+  Reports can contain tags, decision answers, and relative paths.
+
 ## Installation
 
 Requirements:
@@ -553,6 +571,24 @@ Create a GitHub release whose tag exactly matches the manifest's `x.y.z` version
 without a `v` prefix, and attach `main.js`, `manifest.json`, and `styles.css`.
 Keep `versions.json` in sync with released versions and their minimum supported
 Obsidian versions so older clients can select a compatible release.
+
+To enable the repository's pre-push check in a checkout, run once:
+
+```sh
+git config --local core.hooksPath .githooks
+```
+
+The hook requires Node.js and rejects pushes of tags whose remote name does not
+exactly match `version` in the tagged commit's `manifest.json`. It checks every
+tag in the push, while allowing branch pushes and tag deletions. Git does not
+install hooks automatically in new clones; this setting replaces any existing
+`core.hooksPath` for the checkout.
+
+Push the version tag before creating a release, then use
+`gh release create VERSION main.js manifest.json styles.css --verify-tag`,
+replacing `VERSION` with the exact manifest version. The local hook cannot
+intercept releases or tags created directly through the GitHub website or API.
+
 Follow the [official submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit+your+plugin).
 Uploading source alone does not list the plugin in Obsidian.
 

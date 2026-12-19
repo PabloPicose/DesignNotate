@@ -166,8 +166,16 @@ export class QuestionnaireForm {
         radio.required = decision.required;
         radio.setAttribute("aria-required", String(decision.required));
         radio.checked = draft.answer === option.value;
+        label.classList.toggle("is-selected", radio.checked);
         label.createSpan({ text: option.label });
-        radio.addEventListener("change", () => { draft.answer = option.value; this.updatePreview(); });
+        radio.addEventListener("change", () => {
+          choices.querySelectorAll(".designnotate-choice.is-selected").forEach(element => {
+            element.classList.remove("is-selected");
+          });
+          label.classList.add("is-selected");
+          draft.answer = option.value;
+          this.updatePreview();
+        });
       }
       if (decision.type === "select" && typeof draft.answer === "string" &&
           !options.some(option => option.value === draft.answer)) {

@@ -1,6 +1,6 @@
 {
   "name": "designnotate",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "private": true,
   "description": "Decisiones de diseño compartidas entre Obsidian y una IA externa.",
   "scripts": {

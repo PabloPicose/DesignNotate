@@ -70,6 +70,21 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("recorrido interactivo", () => {
+  it("mantiene resaltada solo la opción seleccionada al cambiar y restaurar el borrador", async () => {
+    const context = fixture(true);
+    new QuestionnaireModal(context.host, context.repository, "oficios").open();
+    await heading("¿De qué trabajas?");
+    const selected = () => [...document.querySelectorAll(".designnotate-choice.is-selected")]
+      .map(label => label.querySelector("input")?.getAttribute("aria-label"));
+    expect(selected()).toEqual(["Informático"]);
+    select("Herrero");
+    expect(selected()).toEqual(["Herrero"]);
+    press("Guardar");
+    await vi.waitFor(() => expect(document.body.textContent).toContain("Confirmar cambio"));
+    press("Cancelar cambio");
+    expect(selected()).toEqual(["Informático"]);
+  });
+
   it("guarda sin motivo y no permite avanzar a preguntas todavía sin responder", async () => {
     const context = fixture();
     new QuestionnaireModal(context.host, context.repository, "oficios", "oficio").open();

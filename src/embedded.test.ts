@@ -117,6 +117,7 @@ describe("preguntas en el documento", () => {
     if (!row) throw new Error("Falta la fila.");
     row.open = true;
     await vi.waitFor(() => expect(container.textContent).toContain("Copiar enlace"));
+    expect(clipboard).not.toHaveBeenCalled();
     press(container, "Copiar enlace");
     await vi.waitFor(() => expect(clipboard).toHaveBeenCalledWith(
       anchored ? `[[Multijugador.md#^${anchor}]]` : "[[Decisions/red.md]]",

@@ -91,7 +91,8 @@ export class ObsidianDecisionRepository implements DecisionRepository {
       paths.add(path);
     }
     // Include not-yet-indexed notes so malformed or externally edited YAML is not hidden.
-    for (const file of this.app.vault.getMarkdownFiles()) {
+    const markdownFiles = this.app.vault.getMarkdownFiles();
+    for (const file of markdownFiles) {
       if (file.path.startsWith(`${config.decisionsFolder}/`) &&
           !config.exclude.some(excluded => file.path === excluded || file.path.startsWith(`${excluded}/`))) {
         paths.add(file.path);
@@ -126,7 +127,7 @@ export class ObsidianDecisionRepository implements DecisionRepository {
         } else if (reference.kind === "note") {
           const file = this.app.vault.getAbstractFileByPath(reference.path);
           if (!(file instanceof TFile)) {
-            const matches = this.app.vault.getMarkdownFiles().filter(candidate =>
+            const matches = markdownFiles.filter(candidate =>
               candidate.path.split("/").at(-1)?.replace(/\.md$/i, "") ===
               reference.path.split("/").at(-1)?.replace(/\.md$/i, ""));
             statuses.push(matches.length > 1
