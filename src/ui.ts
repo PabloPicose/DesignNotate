@@ -2,6 +2,7 @@ import { ButtonComponent, ItemView, Modal, Notice, Setting, WorkspaceLeaf } from
 import { analyze, conditionsSchema, createDecision, optionsRulesSchema } from "./domain";
 import type { Decision } from "./domain";
 import { markRequired, QuestionnaireModal, situationLabels } from "./questionnaire";
+import { answerStatus, showAnswerStatus } from "./impact";
 import { errorMessage } from "./repository";
 import type { DecisionRepository, VaultState } from "./repository";
 import { tagsSchema } from "./metadata";
@@ -102,7 +103,7 @@ export class DecisionView extends ItemView {
         const card = list.createEl("details", { cls: "designnotate-question-row" });
         const summary = card.createEl("summary");
         summary.createSpan({ text: note.decision.question, cls: "designnotate-row-title" });
-        summary.createSpan({ text: situationLabels[evaluation.situation], cls: "designnotate-badge" });
+        showAnswerStatus(summary.createSpan({ cls: "designnotate-badge" }), note.decision, evaluation.situation, analysis);
         card.createEl("p", { text: `${note.decision.topic} · ${note.decision.id} · r${note.decision.revision}` });
         if (note.tags?.length) card.createEl("p", { text: note.tags.map(tag => `#${tag}`).join(" "), cls: "designnotate-tags" });
         if (note.references?.length) {
@@ -115,7 +116,7 @@ export class DecisionView extends ItemView {
           });
         }
         card.createEl("p", {
-          text: `${situationLabels[evaluation.situation]} · ${statusLabels[note.decision.status]}`,
+          text: `${answerStatus(note.decision, evaluation.situation, analysis)} · ${statusLabels[note.decision.status]}`,
           cls: evaluation.situation === "invalid" ? "designnotate-error" : "designnotate-status",
         });
         card.createEl("p", { text: `Respuesta conservada: ${note.decision.answer === null ? "Sin respuesta" :

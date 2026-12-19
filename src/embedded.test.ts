@@ -41,6 +41,7 @@ describe("preguntas en el documento", () => {
     const row = container.querySelector("details");
     if (!row) throw new Error("Falta la fila.");
     expect(row.open).toBe(false);
+    expect(row.querySelector(".designnotate-badge")?.textContent).toBe("Sin responder");
     expect(row.querySelector('[aria-label="Obligatoria"]')).not.toBeNull();
     row.open = true;
     await vi.waitFor(() => expect(container.querySelector('input[aria-label="Sí"]')).not.toBeNull());
@@ -81,7 +82,7 @@ describe("preguntas en el documento", () => {
 
   it("inserta preguntas al final sin reemplazar el documento ni guardar respuestas", async () => {
     const context = repositoryFixture();
-    const editor = { lastLine: () => 2, getLine: () => "Texto existente", replaceRange: vi.fn() };
+    const editor = { getValue: () => "Texto existente", lastLine: () => 2, getLine: () => "Texto existente", replaceRange: vi.fn() };
     await insertTopicQuestions(new App(), context.repository, editor);
     const suggestion = openedSuggestion.mock.lastCall?.[0];
     expect(suggestion).toBeDefined();
@@ -92,6 +93,10 @@ describe("preguntas en el documento", () => {
     expect(editor.replaceRange).toHaveBeenCalledWith(
       expect.stringContaining('```designnotate\nid: "red.activa"'), { line: 2, ch: 15 },
     );
+    expect(editor.replaceRange.mock.calls[0]?.[0]).toContain("pending: true");
+    editor.getValue = () => "```designnotate\npending: true\n```";
+    suggestion?.onChooseSuggestion("Multijugador");
+    expect(editor.replaceRange.mock.calls[1]?.[0]).not.toContain("pending: true");
     expect(context.repository.save).not.toHaveBeenCalled();
   });
 
@@ -160,7 +165,7 @@ describe("preguntas en el documento", () => {
     const child = new DocumentQuestions(container, new App(), repository, "doc.md", { topic: "Multijugador" });
     child.load();
     await vi.waitFor(() => expect(container.querySelectorAll(".designnotate-row-title")).toHaveLength(2));
-    expect([...container.querySelectorAll(".designnotate-row-title")].map(title => title.textContent)).toEqual(["¿Red?*", "¿Modo?*"]);
+    expect([...container.querySelectorAll(".designnotate-row-title")].map(title => title.textContent)).toEqual(["¿Red?*", "¿Modo?"]);
     vi.mocked(repository.load).mockResolvedValue({ notes: [], errors: [{ path: "rota.md", message: "YAML inválido" }] });
     await child.refresh();
     expect(container.querySelector('[role="alert"]')?.textContent).toContain("YAML inválido");
@@ -202,4 +207,34 @@ it("mantiene los duplicados visibles y retira la fila que se elimina al resolver
   await child.refresh();
   expect(container.querySelectorAll("details")).toHaveLength(0);
   expect(container.textContent).toContain("No hay preguntas");
+});
+
+it("muestra la respuesta bajo el título generado y conserva la pregunta si el título cambia", async () => {
+  const app = new App();
+  const file = new TFile();
+  file.path = "Diseño.md";
+  vi.mocked(app.vault.getAbstractFileByPath).mockReturnValue(file);
+  const decision = { ...createDecision("activa", "Mapa", "¿Activar?", "boolean", [], []), status: "accepted" as const, answer: false };
+  const id = questionAnchor(decision.id);
+  const source = `**¿Activar?** ^${id}`;
+  vi.mocked(app.metadataCache.getFileCache).mockReturnValue({
+    blocks: { [id]: { id, position: {
+      start: { line: 0, col: 0, offset: 0 }, end: { line: 0, col: source.length, offset: source.length },
+    } } },
+  });
+  const readDocument = vi.fn(async () => source);
+  const repository: DecisionRepository = {
+    load: async () => ({ notes: [{ path: "activa.md", decision }], errors: [], readDocument }),
+    create: vi.fn(), save: vi.fn(),
+  };
+  const container = document.createElement("div");
+  const child = new DocumentQuestions(container, app, repository, file.path, { id: decision.id });
+  await child.refresh();
+  expect(container.querySelector(".designnotate-row-title")?.textContent).toBe("No");
+  expect(container.querySelector("summary")?.getAttribute("aria-label")).toContain("¿Activar?");
+  expect(container.querySelector(".designnotate-required")).toBeNull();
+  readDocument.mockResolvedValue("# Otro título");
+  await child.refresh();
+  expect(container.querySelector(".designnotate-row-title")?.textContent).toBe("¿Activar?");
+  child.unload();
 });

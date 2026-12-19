@@ -34,6 +34,7 @@ export interface VaultState {
   errors: { path: string; message: string }[];
   vaultTags?: string[];
   analysis?: ReturnType<typeof analyze>;
+  readDocument?: (file: TFile) => Promise<string>;
 }
 
 function includesDecision(config: VaultConfig, path: string): boolean {
@@ -131,7 +132,7 @@ export class ObsidianDecisionRepository implements DecisionRepository {
       contents.set(file.path, pending);
       return pending;
     };
-    const state: VaultState = { notes: [], errors: [], vaultTags: [] };
+    const state: VaultState = { notes: [], errors: [], vaultTags: [], readDocument: read };
     await Promise.all([...paths].sort().map(async path => {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) return;
@@ -143,6 +144,8 @@ export class ObsidianDecisionRepository implements DecisionRepository {
         state.errors.push({ path, message: errorMessage(error) });
       }
     }));
+    // Keep references and embedded source documents, not every raw decision.
+    contents.clear();
     state.notes.sort((left, right) => left.path.localeCompare(right.path));
     state.errors.sort((left, right) => left.path.localeCompare(right.path));
     const metadataCache = this.app.metadataCache as unknown as { getTags?: () => Record<string, number> };

@@ -6,7 +6,7 @@ import {
 import type { ChangeImpact, Decision, DecisionNote } from "./domain";
 import { errorMessage } from "./metadata";
 import type { DecisionRepository } from "./repository";
-import { renderImpacts, situationLabels } from "./impact";
+import { pendingReviewSources, renderImpacts, situationLabels } from "./impact";
 export { situationLabels } from "./impact";
 
 let formSequence = 0;
@@ -125,8 +125,10 @@ export class QuestionnaireForm {
     this.contentEl.empty();
     this.contentEl.addClass("designnotate-questionnaire");
     this.titleEl.setText(decision.question);
-    if (decision.required) markRequired(this.titleEl);
     const analysis = analyze(this.notes);
+    if (decision.required && draft.answer === null && analysis.evaluations.get(note.path)?.situation === "available") {
+      markRequired(this.titleEl);
+    }
     const questions = this.questions().filter(item => item.decision.answer !== null || item.path === note.path);
     const index = questions.findIndex(item => item.path === note.path);
     if (this.navigation) this.contentEl.createEl("p", {
@@ -135,6 +137,12 @@ export class QuestionnaireForm {
     });
     const fieldset = this.contentEl.createEl("fieldset");
     const editable = this.editable(note);
+    const waiting = editable ? pendingReviewSources(decision, analysis) : [];
+    const canAccept = editable && waiting.length === 0;
+    if (waiting.length) {
+      fieldset.createEl("p", { cls: "designnotate-warning", text:
+        `Puedes guardar una propuesta. Para aceptarla, resuelve primero «${waiting.join("», «")}».` });
+    }
     fieldset.disabled = this.busy || !editable;
     this.fieldset = fieldset;
     const evaluation = analysis.evaluations.get(note.path);
@@ -216,9 +224,9 @@ export class QuestionnaireForm {
         if (following) { this.current = following; this.render(); }
       });
     }
-    new ButtonComponent(navigation).setButtonText("Guardar").setCta().setDisabled(!editable)
+    new ButtonComponent(navigation).setButtonText("Guardar").setCta().setDisabled(!canAccept)
       .onClick(() => { this.run(() => this.prepareSave(false, "accepted")); });
-    if (this.navigation) new ButtonComponent(navigation).setButtonText("Guardar y cerrar").setDisabled(!editable)
+    if (this.navigation) new ButtonComponent(navigation).setButtonText("Guardar y cerrar").setDisabled(!canAccept)
       .onClick(() => { this.run(() => this.prepareSave(true, "accepted")); });
     new ButtonComponent(navigation).setButtonText("Guardar propuesta").setDisabled(!editable)
       .onClick(() => { this.run(() => this.prepareSave(this.navigation, "proposed")); });
@@ -247,7 +255,8 @@ export class QuestionnaireForm {
     if (!this.editable(this.current)) return;
     if (this.current.decision.required && this.draft(this.current).answer === null) return;
     try {
-      const revised = this.candidate(this.current, "accepted");
+      const waiting = pendingReviewSources(this.current.decision, analyze(this.notes));
+      const revised = this.candidate(this.current, waiting.length ? "proposed" : "accepted");
       this.renderImpact(changeImpact(this.current, revised, this.notes));
       if (this.draft(this.current).answer !== this.current.decision.answer) {
         new ButtonComponent(this.previewEl).setButtonText("Deshacer selección").onClick(() => {

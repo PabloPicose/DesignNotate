@@ -1,10 +1,38 @@
-import type { ChangeImpact, DecisionNote, Situation } from "./domain";
+import type { Analysis, ChangeImpact, Decision, DecisionNote, Situation } from "./domain";
 
 let helpSequence = 0;
 export const situationLabels: Record<Situation, string> = {
   available: "Disponible", blocked: "Bloqueada", "not-applicable": "No aplicable",
   "needs-review": "Necesita revisión", invalid: "Inválida", superseded: "Sustituida",
 };
+
+// Review sources gate acceptance but still allow drafting a proposal.
+export function pendingReviewSources(decision: Decision, analysis: Analysis): string[] {
+  return decision.review_when_changed.flatMap(rule => {
+    const source = analysis.byId.get(rule.decision);
+    if (!source) return [rule.decision];
+    return source.decision.status === "accepted" && analysis.evaluations.get(source.path)?.situation === "available"
+      ? [] : [source.decision.question];
+  });
+}
+
+export function answerStatus(decision: Decision, situation: Situation, analysis: Analysis): string {
+  if (situation !== "available") return situationLabels[situation];
+  if (decision.answer === null) {
+    if (decision.status === "accepted") return "Omitida";
+    return pendingReviewSources(decision, analysis).length ? "Solo propuesta" : "Sin responder";
+  }
+  return decision.status === "accepted" ? "Contestada" : "Borrador";
+}
+
+export function showAnswerStatus(badge: HTMLElement, decision: Decision, situation: Situation, analysis: Analysis): void {
+  const answered = situation === "available" && decision.status === "accepted" && decision.answer !== null;
+  const label = answerStatus(decision, situation, analysis);
+  badge.setText(answered ? `✓ ${label}` : label);
+  badge.classList.toggle("designnotate-answered", answered);
+  badge.classList.toggle("designnotate-warning", situation === "needs-review");
+  badge.classList.toggle("designnotate-error", situation === "invalid");
+}
 
 export function renderImpacts(
   container: HTMLElement, impacts: readonly ChangeImpact[], notes: readonly DecisionNote[],

@@ -2,6 +2,7 @@ import { parseYaml, Plugin } from "obsidian";
 import { ObsidianDecisionRepository } from "./repository";
 import { DecisionView, report, VIEW_TYPE } from "./ui";
 import { DocumentQuestions, insertTopicQuestions } from "./embedded";
+import { PendingQuestions } from "./pending";
 import { embedSchema } from "./document";
 import { errorMessage } from "./metadata";
 import { contextReport } from "./context";
@@ -24,7 +25,7 @@ export default class DesignnotatePlugin extends Plugin {
 
   async onload(): Promise<void> {
     const repository = new ObsidianDecisionRepository(this.app);
-    const blocks = new Set<DocumentQuestions>();
+    const blocks = new Set<DocumentQuestions | PendingQuestions>();
     window.designnotate = {
       context: async (query: ContextQuery = {}) => {
         const state = await repository.load();
@@ -46,7 +47,9 @@ export default class DesignnotatePlugin extends Plugin {
     this.registerMarkdownCodeBlockProcessor("designnotate", (source, element, context) => {
       try {
         const query = embedSchema.parse(parseYaml(source));
-        const child = new DocumentQuestions(element, this.app, repository, context.sourcePath, query);
+        const child = "pending" in query
+          ? new PendingQuestions(element, this.app, repository, context.sourcePath)
+          : new DocumentQuestions(element, this.app, repository, context.sourcePath, query);
         child.register(() => { blocks.delete(child); });
         blocks.add(child);
         context.addChild(child);

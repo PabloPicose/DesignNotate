@@ -146,8 +146,22 @@ topic: Storage
 ```
 ````
 
-Use exactly one selector: `id` or `topic`. These blocks reference existing
-decisions; they do **not** create them.
+To list unanswered questions from this document, add a collapsible panel.
+The insertion command includes it once per document.
+
+````md
+```designnotate
+pending: true
+```
+````
+
+The panel lists each unanswered question once, including questions in topic
+blocks. Choose a link to jump to the form. Questions awaiting a review source
+are marked **Solo propuesta**. Blocked questions are listed last. Inactive,
+superseded and intentionally skipped optional questions are omitted.
+
+Use one selector per block (`id`, `topic` or `pending: true`). The selectors
+reference existing decisions and never create or change answers.
 
 - **Guardar** ("Save") accepts the answer and keeps the form open.
 - **Guardar propuesta** ("Save proposal") saves a proposal.
@@ -172,7 +186,11 @@ questions in dependency order. **Anterior/Siguiente** ("Previous/Next") preserve
 drafts and never save. Unanswered children must be opened directly. Answers that
 no longer apply are inspectable but read-only.
 
-Required questions have a colored asterisk; a reason is optional.
+A muted asterisk identifies an unanswered required question that can be
+edited. A saved answer, including **No**, shows **✓ Contestada** when current.
+Drafts, blocked questions and answers needing review have distinct labels.
+When the generated title is present, the collapsed row shows the saved value
+instead of repeating the question. A reason is optional.
 **Guardar y cerrar** ("Save and close") closes a modal after saving.
 Changes with relevant impacts require confirmation. Errors appear inline.
 Closing a form without saving discards its draft.

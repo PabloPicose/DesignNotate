@@ -1,7 +1,7 @@
 {
   "id": "designnotate",
   "name": "Designnotate",
-  "version": "0.5.3",
+  "version": "0.5.4",
   "minAppVersion": "1.8.7",
   "description": "Formularios y dependencias de decisiones de diseño en Markdown, compatibles con una IA externa. Requiere Dataview.",
   "author": "Designnotate",

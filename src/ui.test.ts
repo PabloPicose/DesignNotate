@@ -52,6 +52,7 @@ describe("vista de decisiones", () => {
     fill(search, "#CIUDADES");
     expect(el.querySelectorAll(".designnotate-question-row")).toHaveLength(1);
     expect(el.textContent).toContain("Respuesta conservada: No");
+    expect(el.querySelector(".designnotate-badge")?.textContent).toBe("✓ Contestada");
     expect(el.textContent).toContain("Historial");
     expect(el.textContent).toContain("Diseño.md#Plano");
     expect(el.textContent).toContain("tests/city.gd#test_city");

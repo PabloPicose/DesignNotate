@@ -74,6 +74,7 @@ describe("recorrido interactivo", () => {
     const context = fixture(true);
     new QuestionnaireModal(context.host, context.repository, "oficios").open();
     await heading("¿De qué trabajas?");
+    expect(document.querySelector(".designnotate-required")).toBeNull();
     const selected = () => [...document.querySelectorAll(".designnotate-choice.is-selected")]
       .map(label => label.querySelector("input")?.getAttribute("aria-label"));
     expect(selected()).toEqual(["Informático"]);
