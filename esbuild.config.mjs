@@ -1,7 +1,18 @@
 import { build, context } from "esbuild";
 import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
 
 const watch = process.argv.includes("--watch");
+// Dataview's prebundled library also includes Luxon, Parsimmon, and emoji-regex.
+const notices = await Promise.all([
+  ["Designnotate", "LICENSE"],
+  ["zod", "node_modules/zod/LICENSE"],
+  ["yaml", "node_modules/yaml/LICENSE"],
+  ["obsidian-dataview", "node_modules/obsidian-dataview/LICENSE.txt"],
+  ["luxon", "node_modules/luxon/LICENSE.md"],
+  ["parsimmon", "node_modules/parsimmon/LICENSE"],
+  ["emoji-regex", "node_modules/emoji-regex/LICENSE-MIT.txt"],
+].map(async ([name, path]) => `${name}\n\n${await readFile(path, "utf8")}`));
 const builder = await context({
   entryPoints: ["src/main.ts"],
   bundle: true,
@@ -11,6 +22,7 @@ const builder = await context({
   outfile: "main.js",
   sourcemap: watch ? "inline" : false,
   minify: !watch,
+  banner: { js: `/*! ${notices.join("\n\n").replace(/\*\//g, "* /")} */` },
   logLevel: "info",
 });
 

@@ -13,8 +13,8 @@
     "preview": "node dist/cli.mjs preview"
   },
   "dependencies": {
-    "zod": "^4.0.0",
-    "yaml": "^2.8.0"
+    "yaml": "^2.8.0",
+    "zod": "^4.0.0"
   },
   "overrides": {
     "obsidian": "$obsidian",
@@ -30,5 +30,6 @@
     "obsidian-dataview": "^0.5.68",
     "typescript": "latest",
     "vitest": "^4.0.0"
-  }
+  },
+  "license": "MIT"
 }

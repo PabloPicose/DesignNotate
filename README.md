@@ -26,7 +26,9 @@ Requirements:
 - **Dataview 0.5.68 or later**, installed and enabled separately.
 - Node.js 22 or later to build the project or use the terminal tools.
 
-Build from source:
+Download `main.js`, `manifest.json`, and `styles.css` from a
+[GitHub release](https://github.com/PabloPicose/DesignNotate/releases), or build
+from source:
 
 ```sh
 git clone https://github.com/PabloPicose/DesignNotate.git
@@ -488,9 +490,13 @@ native references, cross-topic conflicts, and read-only terminal operations.
 The build produces `main.js` and `dist/cli.mjs`; generated files and private local
 vaults are not committed.
 
-Before submitting to the community directory, choose and add a `LICENSE`.
+Designnotate is licensed under [MIT](./LICENSE). The generated plugin bundle
+preserves the copyright and license notices of its bundled dependencies.
+
 Create a GitHub release whose tag exactly matches the manifest's `x.y.z` version,
 without a `v` prefix, and attach `main.js`, `manifest.json`, and `styles.css`.
+Keep `versions.json` in sync with released versions and their minimum supported
+Obsidian versions so older clients can select a compatible release.
 Follow the [official submission guide](https://docs.obsidian.md/Plugins/Releasing/Submit+your+plugin).
 Uploading source alone does not list the plugin in Obsidian.
 
