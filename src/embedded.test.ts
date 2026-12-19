@@ -186,3 +186,20 @@ describe("preguntas en el documento", () => {
     expect(view.contentEl.querySelector(".designnotate-row-title")?.textContent).toBe("¿Red?");
   });
 });
+
+it("mantiene los duplicados visibles y retira la fila que se elimina al resolverlos", async () => {
+  const { repository, decision } = repositoryFixture();
+  const container = document.createElement("div");
+  const child = new DocumentQuestions(container, new App(), repository, "doc.md", { id: decision().id });
+  vi.mocked(repository.load).mockResolvedValueOnce({
+    notes: ["Decisions/red.md", "Decisions/otra.md"].map(path => ({ path, decision: decision() })), errors: [],
+  });
+  await child.refresh();
+  expect(container.querySelectorAll("details")).toHaveLength(2);
+  await child.refresh();
+  expect(container.querySelectorAll("details")).toHaveLength(1);
+  vi.mocked(repository.load).mockResolvedValueOnce({ notes: [], errors: [] });
+  await child.refresh();
+  expect(container.querySelectorAll("details")).toHaveLength(0);
+  expect(container.textContent).toContain("No hay preguntas");
+});

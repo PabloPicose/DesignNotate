@@ -33,6 +33,12 @@ export interface VaultState {
   notes: DecisionNote[];
   errors: { path: string; message: string }[];
   vaultTags?: string[];
+  analysis?: ReturnType<typeof analyze>;
+}
+
+function includesDecision(config: VaultConfig, path: string): boolean {
+  return path.startsWith(`${config.decisionsFolder}/`) &&
+    !config.exclude.some(excluded => path === excluded || path.startsWith(`${excluded}/`));
 }
 
 function readDecision(path: string, content: string): DecisionNote | undefined {
@@ -42,13 +48,14 @@ function readDecision(path: string, content: string): DecisionNote | undefined {
 }
 
 export interface DecisionRepository {
-  load(): Promise<VaultState>;
+  load(mode?: "display"): Promise<VaultState>;
   create(decision: Decision, tags?: readonly string[]): Promise<void>;
   save(note: DecisionNote, decision: Decision): Promise<void>;
 }
 
 export class ObsidianDecisionRepository implements DecisionRepository {
   private readonly app: App;
+  private display: Promise<VaultState> | undefined;
 
   constructor(app: App) {
     this.app = app;
@@ -78,7 +85,26 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     return api;
   }
 
-  async load(): Promise<VaultState> {
+  invalidate(): void {
+    this.display = undefined;
+  }
+
+  // Only passive rendering shares a snapshot. Forms, API calls and writes re-read
+  // the vault so they can detect edits even before a metadata event arrives.
+  load(mode?: "display"): Promise<VaultState> {
+    if (!mode) return this.readState();
+    if (this.display) return this.display;
+    const pending = this.readState().then(state => {
+      state.analysis = analyze(state.notes);
+      return state;
+    });
+    this.display = pending;
+    const discard = () => { if (this.display === pending) this.invalidate(); };
+    void pending.then(state => { if (state.errors.length) discard(); }, discard);
+    return pending;
+  }
+
+  private async readState(): Promise<VaultState> {
     const api = this.requireDataview();
     const config = await this.config();
     const paths = new Set<string>();
@@ -89,22 +115,28 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     }
     for (const path of z.array(z.unknown()).parse(collection.array())) {
       if (typeof path !== "string") throw new Error("Dataview devolvió una ruta de nota inválida.");
-      paths.add(path);
+      if (includesDecision(config, path)) paths.add(path);
     }
     // Include not-yet-indexed notes so malformed or externally edited YAML is not hidden.
     const markdownFiles = this.app.vault.getMarkdownFiles();
     for (const file of markdownFiles) {
-      if (file.path.startsWith(`${config.decisionsFolder}/`) &&
-          !config.exclude.some(excluded => file.path === excluded || file.path.startsWith(`${excluded}/`))) {
-        paths.add(file.path);
-      }
+      if (includesDecision(config, file.path)) paths.add(file.path);
     }
+    // A document can contain hundreds of references to the same Markdown file.
+    const contents = new Map<string, Promise<string>>();
+    const read = (file: TFile) => {
+      const existing = contents.get(file.path);
+      if (existing) return existing;
+      const pending = this.app.vault.read(file);
+      contents.set(file.path, pending);
+      return pending;
+    };
     const state: VaultState = { notes: [], errors: [], vaultTags: [] };
     await Promise.all([...paths].sort().map(async path => {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) return;
       try {
-        const note = readDecision(path, await this.app.vault.read(file));
+        const note = readDecision(path, await read(file));
         if (note) state.notes.push(note);
       } catch (error) {
         console.error(`Designnotate: ${path}`, error);
@@ -137,7 +169,7 @@ export class ObsidianDecisionRepository implements DecisionRepository {
           } else {
             let message = "Nota encontrada.";
             if (reference.heading) {
-              const content = await this.app.vault.read(file);
+              const content = await read(file);
               const escaped = reference.heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
               if (!new RegExp(`^#{1,6}\\s+${escaped}\\s*$`, "m").test(content)) {
                 statuses.push({ kind: "note", reference, status: "missing", location: reference.path,
@@ -168,6 +200,7 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     const parsedTags = tagsSchema.parse(["decision", ...tags]);
     const state = await this.load();
     const path = `${config.decisionsFolder}/${parsed.id}.md`;
+    if (!includesDecision(config, path)) throw new Error(`La ruta ${path} está excluida en designnotate.json.`);
     const notes = [...state.notes, { path, decision: parsed }];
     const result = analyze(notes).evaluations.get(path);
     if (state.errors.length) throw new Error("Corrige las notas inválidas antes de crear decisiones.");
@@ -180,6 +213,7 @@ export class ObsidianDecisionRepository implements DecisionRepository {
       designnotate: parsed,
       tags: parsedTags,
     })}---\n\n## Diseño\n\n`);
+    this.invalidate();
   }
 
   async save(note: DecisionNote, decision: Decision): Promise<void> {
@@ -205,5 +239,6 @@ export class ObsidianDecisionRepository implements DecisionRepository {
       }
       metadata.designnotate = parsed;
     });
+    this.invalidate();
   }
 }

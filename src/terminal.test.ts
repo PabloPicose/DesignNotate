@@ -227,3 +227,26 @@ describe("adaptador de terminal", () => {
     }
   });
 });
+
+it("distingue secciones, archivos, símbolos sin verificar y raíces desconocidas", async () => {
+  const path = await vault();
+  await mkdir(join(path, "src"));
+  await writeFile(join(path, "src/example.gd"), "class_name Example\n");
+  await writeFile(join(path, "Doc.md"), "## Diseño (v1)\n");
+  await writeFile(join(path, "designnotate.json"), JSON.stringify({ externalRoots: { code: "src" } }));
+  await writeFile(join(path, "Decisions/ejemplo.md"), `---\n${stringify({
+    designnotate: createDecision("ejemplo", "General", "¿Activar?", "boolean", [], []),
+    designnotate_refs: [
+      { kind: "note", path: "Doc.md", heading: "Diseño (v1)" },
+      { kind: "note", path: "Doc.md", heading: "Diseño v1" },
+      { kind: "code", root: "code", path: "example.gd", symbol: "Example" },
+      { kind: "code", root: "code", path: "example.gd" },
+      { kind: "test", root: "code", path: "missing.gd" },
+      { kind: "test", root: "tests", path: "example.gd" },
+    ],
+  })}---\n`);
+  const result = await readVault(path);
+  expect(result.notes[0]?.referenceStatuses?.map(item => item.status)).toEqual([
+    "found", "missing", "symbol-unverified", "file-only", "missing", "root-unverified",
+  ]);
+});

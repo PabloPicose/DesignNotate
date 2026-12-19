@@ -37,10 +37,10 @@ export class DecisionView extends ItemView {
   async onOpen(): Promise<void> { await this.refresh(); }
   async onClose(): Promise<void> { this.generation++; }
 
-  async refresh(): Promise<void> {
+  async refresh(mode?: "display"): Promise<void> {
     const generation = ++this.generation;
     try {
-      const state = await this.repository.load();
+      const state = await this.repository.load(mode);
       if (generation !== this.generation) return;
       this.render(state);
     } catch (error) {
@@ -86,7 +86,7 @@ export class DecisionView extends ItemView {
       errors.createEl("p", { text: `${error.path}: ${error.message}`, cls: "designnotate-error" });
     }
     const list = this.contentEl.createDiv();
-    const analysis = analyze(state.notes);
+    const analysis = state.analysis ?? analyze(state.notes);
     const renderList = () => {
       list.empty();
       const selected = state.notes.filter(note =>

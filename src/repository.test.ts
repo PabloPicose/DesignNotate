@@ -277,3 +277,102 @@ describe("adaptador de Obsidian", () => {
     expect(state.files.get("Decisions/trabaja.md")).not.toContain("project:");
   });
 });
+
+describe("lectura compartida de los bloques", () => {
+  it.each([100, 500, 1000])("lee una vez cada archivo para %i bloques", async count => {
+    const app = new App();
+    const read = vi.spyOn(app.vault, "read");
+    const repository = new ObsidianDecisionRepository(app);
+    state.files.set("Doc.md", "# Ciudad\n");
+    const template = stringify({
+      designnotate: decision(),
+      designnotate_refs: [{ kind: "note", path: "Doc.md", heading: "Ciudad" }],
+    });
+    for (let i = 0; i < count; i++) {
+      const path = `Decisions/p${i}.md`;
+      state.indexed.push(path);
+      state.files.set(path, `---\n${template.replace("id: trabaja", `id: p${i}`)}---\n`);
+    }
+    const loads = await Promise.all(state.indexed.map(() => repository.load("display")));
+    const snapshot = await repository.load("display");
+    expect(loads.every(item => item === snapshot)).toBe(true);
+    expect(snapshot.analysis?.byId.size).toBe(count);
+    expect(snapshot.errors).toEqual([]);
+    expect(snapshot.notes.every(note => note.referenceStatuses?.[0]?.status === "found")).toBe(true);
+    expect(read).toHaveBeenCalledTimes(count + 1);
+    expect(app.vault.getMarkdownFiles).toHaveBeenCalledTimes(1);
+  });
+
+  it("aplica las exclusiones a Dataview y al inventario sin ocultar rutas de prefijo parecido", async () => {
+    state.files.set("designnotate.json", JSON.stringify({
+      exclude: ["Decisions/índice.md", "Decisions/archivo"],
+    }));
+    const hidden = ["Decisions/índice.md", "Decisions/archivo/a.md", "Otra/ajena.md"];
+    for (const path of hidden) state.files.set(path, "---\ndesignnotate: [\n---\n");
+    state.indexed.push(...hidden);
+    state.files.set("Decisions/archivo2/a.md", `---\n${stringify({ designnotate: decision() })}---\n`);
+    const result = await new ObsidianDecisionRepository(new App()).load();
+    expect(result.notes.map(note => note.path)).toEqual(["Decisions/archivo2/a.md"]);
+    expect(result.errors).toEqual([]);
+  });
+
+  it("descarta la lectura en curso al invalidar y reintenta tras un fallo de Dataview", async () => {
+    const app = new App();
+    const repository = new ObsidianDecisionRepository(app);
+    state.initialized = false;
+    await expect(repository.load("display")).rejects.toThrow("índice");
+    state.initialized = true;
+    const path = write(decision());
+    const previous = state.files.get(path) ?? "";
+    let finish!: (value: string) => void;
+    const waiting = new Promise<string>(resolve => { finish = resolve; });
+    const read = vi.spyOn(app.vault, "read").mockReturnValueOnce(waiting);
+    const first = repository.load("display");
+    await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+    write({ ...decision(), reason: "Cambio externo" });
+    repository.invalidate();
+    const latest = await repository.load("display");
+    finish(previous);
+    expect((await first).notes[0]?.decision.reason).not.toBe("Cambio externo");
+    expect(latest.notes[0]?.decision.reason).toBe("Cambio externo");
+    expect(await repository.load("display")).toBe(latest);
+  });
+
+  it("no reutiliza una vista para sobrescribir cambios externos y renueva tras crear o guardar", async () => {
+    const repository = new ObsidianDecisionRepository(new App());
+    const original = decision();
+    expect((await repository.load("display")).notes).toHaveLength(0);
+    await repository.create(original);
+    const rendered = await repository.load("display");
+    const note = rendered.notes[0];
+    if (!note) throw new Error("Falta la pregunta creada.");
+    const revised = revise(original, { answer: false, status: "accepted", reason: "No." }, rendered.notes);
+    write({ ...original, reason: "Edición externa" });
+    expect((await repository.load()).notes[0]?.decision.reason).toBe("Edición externa");
+    await expect(repository.save(note, revised)).rejects.toThrow("La nota cambió");
+    write(original);
+    await repository.save(note, revised);
+    expect((await repository.load("display")).notes[0]?.decision.answer).toBe(false);
+  });
+});
+
+it("no crea por accidente una decisión que la configuración ocultaría", async () => {
+  state.files.set("designnotate.json", JSON.stringify({ exclude: ["Decisions/trabaja.md"] }));
+  await expect(new ObsidianDecisionRepository(new App()).create(decision())).rejects.toThrow("excluida");
+  expect(state.files.has("Decisions/trabaja.md")).toBe(false);
+});
+
+it("acepta el método array heredado de Dataview y devuelve los nuevos datos al cambiar el índice", async () => {
+  const repository = new ObsidianDecisionRepository(new App());
+  const path = write(decision());
+  class Collection {
+    constructor(privatePaths: string[]) { this.paths = privatePaths; }
+    paths: string[];
+    array() { return this.paths.slice(); }
+  }
+  state.pathsOverride = new Proxy(new Collection([path, path]), {});
+  expect((await repository.load("display")).notes).toHaveLength(1);
+  state.files.delete(path);
+  repository.invalidate();
+  expect((await repository.load("display")).notes).toHaveLength(0);
+});

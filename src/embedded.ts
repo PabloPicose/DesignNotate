@@ -1,12 +1,22 @@
 import { ButtonComponent, MarkdownRenderChild, SuggestModal, TFile } from "obsidian";
 import type { App, Editor } from "obsidian";
 import { analyze, orderedQuestions } from "./domain";
-import type { DecisionNote } from "./domain";
+import type { Analysis, DecisionNote } from "./domain";
 import type { EmbedQuery } from "./document";
 import { questionAnchor, questionSections } from "./document";
 import { errorMessage } from "./metadata";
 import { markRequired, QuestionnaireForm, situationLabels } from "./questionnaire";
 import type { DecisionRepository } from "./repository";
+
+function byQuestionId(notes: DecisionNote[], analysis: Analysis, id: string): DecisionNote[] {
+  const match = analysis.byId.get(id);
+  if (!match) return [];
+  // Keep both rows visible when the author needs to resolve a duplicate.
+  if (analysis.diagnostics.get(match.path)?.some(issue => issue.code === "duplicate-id")) {
+    return notes.filter(note => note.decision.id === id);
+  }
+  return [match];
+}
 
 interface QuestionRow {
   note: DecisionNote;
@@ -42,12 +52,6 @@ export class DocumentQuestions extends MarkdownRenderChild {
   }
 
   onload(): void {
-    const refresh = () => { void this.refresh(); };
-    this.registerEvent(this.app.metadataCache.on("dataview:index-ready", refresh));
-    this.registerEvent(this.app.metadataCache.on("dataview:metadata-change", refresh));
-    this.registerEvent(this.app.metadataCache.on("changed", refresh));
-    this.registerEvent(this.app.vault.on("delete", refresh));
-    this.registerEvent(this.app.vault.on("rename", refresh));
     void this.refresh();
   }
 
@@ -60,14 +64,14 @@ export class DocumentQuestions extends MarkdownRenderChild {
   async refresh(): Promise<void> {
     const generation = ++this.generation;
     try {
-      const state = await this.repository.load();
+      const state = await this.repository.load("display");
       if (this.closed || generation !== this.generation) return;
       const errors = state.errors.map(error => `${error.path}: ${error.message}`);
       const query = this.query;
+      const analysis = state.analysis ?? analyze(state.notes);
       const selected = "topic" in query
         ? orderedQuestions(state.notes, query.topic)
-        : state.notes.filter(note => note.decision.id === query.id);
-      const analysis = analyze(state.notes);
+        : byQuestionId(state.notes, analysis, query.id);
       const paths = new Set(selected.map(note => note.path));
       for (const [path, row] of this.rows) {
         if (paths.has(path)) continue;

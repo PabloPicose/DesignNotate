@@ -86,9 +86,15 @@ dv.table(
 );
 ```
 
-The API is read-only, but only the built-in view or this report is required:
-Dataview is not required to load or validate decisions. The view also provides
-a "Solo vigentes" filter and a retry action when loading fails.
+The API is read-only. The built-in view offers a "Solo vigentes" filter and a
+retry action when loading fails. Only the standalone CLI works without Dataview.
+
+Embedded questions share a snapshot of the decision graph. Each referenced
+Markdown file is read at most once per snapshot. Vault and index events invalidate
+it and nearby notifications trigger a single refresh. Forms and the read-only
+API read fresh data. Saving rechecks the note and its dependencies, including
+changes from external editors. The decision-folder exclusions apply equally to
+Dataview results and to notes awaiting indexing.
 
 ## Topics, tags, and dependencies
 

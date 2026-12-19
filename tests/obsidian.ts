@@ -55,14 +55,29 @@ export class SuggestModal extends Modal {
   open() { openedSuggestion(this); super.open(); }
 }
 export const openedSuggestion = vi.fn<(modal: SuggestModal) => void>();
-export class MarkdownRenderChild {
-  containerEl: HTMLElement;
-  constructor(container: HTMLElement) { this.containerEl = container; }
+class Component {
+  private cleanup: (() => void)[] = [];
+  register(callback: () => void) { this.cleanup.push(callback); }
   registerEvent(_event: unknown) {}
   onload() {}
   onunload() {}
   load() { this.onload(); }
-  unload() { this.onunload(); }
+  unload() {
+    this.onunload();
+    for (const callback of this.cleanup.splice(0)) callback();
+  }
+}
+export class Plugin extends Component {
+  app: App;
+  constructor(app: App) { super(); this.app = app; }
+  registerView = vi.fn();
+  addRibbonIcon = vi.fn();
+  addCommand = vi.fn();
+  registerMarkdownCodeBlockProcessor = vi.fn();
+}
+export class MarkdownRenderChild extends Component {
+  containerEl: HTMLElement;
+  constructor(container: HTMLElement) { super(); this.containerEl = container; }
 }
 export class ItemView {
   contentEl = document.createElement("div");
@@ -84,6 +99,10 @@ export class ButtonComponent {
 class DropdownComponent {
   selectEl: HTMLSelectElement;
   constructor(parent: HTMLElement) { this.selectEl = document.createElement("select"); parent.append(this.selectEl); }
+  addOptions(options: Record<string, string>) {
+    for (const [value, label] of Object.entries(options)) this.addOption(value, label);
+    return this;
+  }
   addOption(value: string, label: string) {
     const option = document.createElement("option");
     option.value = value; option.textContent = label; this.selectEl.append(option);
@@ -95,10 +114,36 @@ class DropdownComponent {
     return this;
   }
 }
+class TextInput {
+  inputEl: HTMLInputElement | HTMLTextAreaElement;
+  constructor(parent: HTMLElement, multiline = false) {
+    this.inputEl = document.createElement(multiline ? "textarea" : "input");
+    parent.append(this.inputEl);
+  }
+  setValue(value: string) { this.inputEl.value = value; return this; }
+  onChange(callback: (value: string) => void) {
+    this.inputEl.addEventListener("input", () => { callback(this.inputEl.value); });
+    return this;
+  }
+}
 export class Setting {
   nameEl = document.createElement("div");
   private readonly element: HTMLElement;
   constructor(parent: HTMLElement) { this.element = create(parent, "div"); this.element.append(this.nameEl); }
   setName(text: string) { this.nameEl.textContent = text; return this; }
+  setDesc(text: string) { create(this.element, "p", { text }); return this; }
+  addText(callback: (input: TextInput) => void) { callback(new TextInput(this.element)); return this; }
+  addTextArea(callback: (input: TextInput) => void) { callback(new TextInput(this.element, true)); return this; }
+  addButton(callback: (button: ButtonComponent) => void) { callback(new ButtonComponent(this.element)); return this; }
+  addToggle(callback: (input: { setValue: (value: boolean) => { onChange: (listener: (value: boolean) => void) => void } }) => void) {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    this.element.append(input);
+    callback({ setValue(value) {
+      input.checked = value;
+      return { onChange(listener) { input.onchange = () => listener(input.checked); } };
+    } });
+    return this;
+  }
   addDropdown(callback: (dropdown: DropdownComponent) => void) { callback(new DropdownComponent(this.element)); return this; }
 }

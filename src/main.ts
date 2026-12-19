@@ -24,6 +24,7 @@ export default class DesignnotatePlugin extends Plugin {
 
   async onload(): Promise<void> {
     const repository = new ObsidianDecisionRepository(this.app);
+    const blocks = new Set<DocumentQuestions>();
     window.designnotate = {
       context: async (query: ContextQuery = {}) => {
         const state = await repository.load();
@@ -45,20 +46,38 @@ export default class DesignnotatePlugin extends Plugin {
     this.registerMarkdownCodeBlockProcessor("designnotate", (source, element, context) => {
       try {
         const query = embedSchema.parse(parseYaml(source));
-        context.addChild(new DocumentQuestions(element, this.app, repository, context.sourcePath, query));
+        const child = new DocumentQuestions(element, this.app, repository, context.sourcePath, query);
+        child.register(() => { blocks.delete(child); });
+        blocks.add(child);
+        context.addChild(child);
       } catch (error) {
         console.error("Designnotate: bloque", error);
         element.createEl("p", { text: errorMessage(error), cls: "designnotate-error", attr: { role: "alert" } });
       }
     });
-    const refresh = () => {
+    // A single edit can trigger vault, metadata and Dataview events in succession.
+    let timer: number | undefined;
+    const render = () => {
+      timer = undefined;
+      for (const child of blocks) void child.refresh();
       for (const leaf of this.app.workspace.getLeavesOfType(VIEW_TYPE)) {
-        if (leaf.view instanceof DecisionView) void leaf.view.refresh();
+        if (leaf.view instanceof DecisionView) void leaf.view.refresh("display");
       }
     };
+    const refresh = () => {
+      repository.invalidate();
+      if (timer === undefined) timer = window.setTimeout(render, 60);
+    };
+    this.register(() => {
+      window.clearTimeout(timer);
+      blocks.clear();
+      repository.invalidate();
+    });
     this.registerEvent(this.app.metadataCache.on("dataview:index-ready", refresh));
     this.registerEvent(this.app.metadataCache.on("dataview:metadata-change", refresh));
     this.registerEvent(this.app.metadataCache.on("changed", refresh));
+    this.registerEvent(this.app.vault.on("create", refresh));
+    this.registerEvent(this.app.vault.on("modify", refresh));
     this.registerEvent(this.app.vault.on("delete", refresh));
     this.registerEvent(this.app.vault.on("rename", refresh));
   }
