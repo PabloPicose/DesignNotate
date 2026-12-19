@@ -7,9 +7,9 @@ import { DocumentQuestions, insertTopicQuestions } from "./embedded";
 import { questionAnchor } from "./document";
 import { DecisionView } from "./ui";
 import type { DecisionRepository } from "./repository";
-import { activeSuggestion } from "./test-host";
+import { openedSuggestion } from "../tests/obsidian";
 
-vi.mock("obsidian", () => import("./test-host"));
+vi.mock("obsidian", () => import("../tests/obsidian"));
 vi.mock("obsidian-dataview", () => ({ getAPI: vi.fn() }));
 
 beforeEach(() => { document.body.replaceChildren(); });
@@ -20,7 +20,7 @@ function repositoryFixture() {
   const repository: DecisionRepository = {
     load: vi.fn(async () => ({ notes: [{ path: "Decisions/red.md", decision, tags: ["juego/red"] }], errors: [] })),
     create: async () => {},
-    save: vi.fn(async (_current, revised) => { decision = revised; }),
+    save: vi.fn<DecisionRepository["save"]>(async (_current, revised) => { decision = revised; }),
   };
   return { repository, decision: () => decision };
 }
@@ -83,8 +83,9 @@ describe("preguntas en el documento", () => {
     const context = repositoryFixture();
     const editor = { lastLine: () => 2, getLine: () => "Texto existente", replaceRange: vi.fn() };
     await insertTopicQuestions(new App(), context.repository, editor);
-    expect(activeSuggestion).toBeDefined();
-    activeSuggestion?.onChooseSuggestion("Multijugador");
+    const suggestion = openedSuggestion.mock.lastCall?.[0];
+    expect(suggestion).toBeDefined();
+    suggestion?.onChooseSuggestion("Multijugador");
     expect(editor.replaceRange).toHaveBeenCalledWith(
       expect.stringContaining(`^${questionAnchor("red.activa")}`), { line: 2, ch: 15 },
     );

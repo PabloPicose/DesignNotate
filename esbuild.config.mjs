@@ -33,7 +33,7 @@ if (watch) {
   await builder.dispose();
 }
 await build({
-  entryPoints: ["src/cli.ts"],
+  entryPoints: ["cli/main.ts"],
   bundle: true,
   platform: "node",
   packages: "external",

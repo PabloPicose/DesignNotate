@@ -6,20 +6,26 @@ import { createDecision, decisionSchema, revise } from "./domain";
 import type { Decision } from "./domain";
 import { ObsidianDecisionRepository } from "./repository";
 
-const state = vi.hoisted(() => ({
-  files: new Map<string, string>(),
-  indexed: [] as string[],
-  enabled: true,
-  initialized: true,
-  supported: true,
-  beforeWrite: () => {},
-}));
+const state = vi.hoisted(() => {
+  const apiOverride: unknown = undefined;
+  const pathsOverride: unknown = undefined;
+  return {
+    apiOverride,
+    pathsOverride,
+    files: new Map<string, string>(),
+    indexed: [] as string[],
+    enabled: true,
+    initialized: true,
+    supported: true,
+    beforeWrite: () => {},
+  };
+});
 
 vi.mock("obsidian-dataview", () => ({
-  getAPI: () => state.enabled ? {
+  getAPI: () => state.apiOverride !== undefined ? state.apiOverride : state.enabled ? {
     version: { compare: () => state.supported },
     index: { initialized: state.initialized },
-    pagePaths: () => ({ array: () => state.indexed }),
+    pagePaths: () => state.pathsOverride !== undefined ? state.pathsOverride : ({ array: () => state.indexed }),
   } : undefined,
 }));
 
@@ -86,6 +92,8 @@ beforeEach(() => {
   state.initialized = true;
   state.supported = true;
   state.beforeWrite = () => {};
+  state.apiOverride = undefined;
+  state.pathsOverride = undefined;
 });
 
 describe("adaptador de Obsidian", () => {
@@ -115,6 +123,38 @@ describe("adaptador de Obsidian", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("rechaza una API mal formada y comparaciones de versión no booleanas", async () => {
+    const repository = new ObsidianDecisionRepository(new App());
+    state.apiOverride = { version: { compare: () => true }, index: { initialized: "yes" }, pagePaths: () => [] };
+    await expect(repository.load()).rejects.toThrow("API incompatible");
+    state.apiOverride = { version: { compare: () => "yes" }, index: { initialized: true }, pagePaths: () => [] };
+    await expect(repository.load()).rejects.toThrow("comparación de versión inválida");
+  });
+
+  it.each([{}, { array: () => null }])("rechaza colecciones de rutas inválidas", async collection => {
+    state.pathsOverride = collection;
+    await expect(new ObsidianDecisionRepository(new App()).load()).rejects.toThrow();
+  });
+
+  it("rechaza rutas que no son texto", async () => {
+    state.pathsOverride = { array: () => [42] };
+    await expect(new ObsidianDecisionRepository(new App()).load()).rejects.toThrow("ruta de nota inválida");
+  });
+
+  it("conserva el receptor de los métodos de la API y su colección", async () => {
+    const path = write(decision());
+    const collection = { values: [path], array(): string[] { return this.values; } };
+    const api = {
+      version: { supported: true, compare(): boolean { return this.supported; } },
+      index: { initialized: true },
+      collection,
+      pagePaths(): typeof collection { return this.collection; },
+    };
+    state.apiOverride = api;
+    const result = await new ObsidianDecisionRepository(new App()).load();
+    expect(result.notes.map(note => note.path)).toEqual([path]);
   });
 
   it("guarda historial y conserva propiedades ajenas y el cuerpo de la nota", async () => {

@@ -24,7 +24,8 @@ Requirements:
 
 - Obsidian 1.8.7 or later.
 - **Dataview 0.5.68 or later**, installed and enabled separately.
-- Node.js 22 or later to build the project or use the terminal tools.
+- Node.js 22 or later to install and build the source checkout. The compiled
+  terminal tools target Node.js 22.
 
 Download `main.js`, `manifest.json`, and `styles.css` from a
 [GitHub release](https://github.com/PabloPicose/DesignNotate/releases), or build
@@ -481,9 +482,19 @@ indexing, and events.
 ## Development and publishing
 
 ```sh
+npm run lint
 npm test
 npm run build
 ```
+
+The mobile plugin entry point is `src/main.ts`. The standalone Node.js CLI lives
+in `cli/` and is built separately; it is never imported by the plugin.
+Obsidian test doubles live in `tests/`, where native DOM creation is intentional.
+Lint applies Obsidian DOM and Node-import restrictions to plugin code, while
+keeping type-safety and promise checks enabled for the CLI and tests.
+TypeScript is pinned to the range supported by the Obsidian ESLint toolchain.
+ESLint 9 matches the official sample's toolchain and the plugin's transitive peer
+requirements; installing ESLint 10 currently creates incompatible peer dependencies.
 
 Tests cover domain rules, the Obsidian adapter, inline editing, navigation,
 native references, cross-topic conflicts, and read-only terminal operations.

@@ -52,9 +52,9 @@ export class Modal {
 export class SuggestModal extends Modal {
   setPlaceholder(_text: string) {}
   onChooseSuggestion(_topic: string) {}
-  open() { activeSuggestion = this; super.open(); }
+  open() { openedSuggestion(this); super.open(); }
 }
-export let activeSuggestion: SuggestModal | undefined;
+export const openedSuggestion = vi.fn<(modal: SuggestModal) => void>();
 export class MarkdownRenderChild {
   containerEl: HTMLElement;
   constructor(container: HTMLElement) { this.containerEl = container; }

@@ -5,10 +5,10 @@ import { createDecision, decisionSchema, revise } from "./domain";
 import type { Decision, DecisionNote } from "./domain";
 import { QuestionnaireModal } from "./questionnaire";
 import type { DecisionRepository } from "./repository";
-import { notices } from "./test-host";
+import { notices } from "../tests/obsidian";
 
 vi.mock("obsidian-dataview", () => ({ getAPI: vi.fn() }));
-vi.mock("obsidian", () => import("./test-host"));
+vi.mock("obsidian", () => import("../tests/obsidian"));
 
 function note(decision: Decision): DecisionNote {
   return { path: `Decisions/${decision.id}.md`, decision };
@@ -31,7 +31,7 @@ function fixture(accepted = false) {
       errors: [],
     })),
     create: vi.fn(async () => {}),
-    save: vi.fn(async (current, decision) => {
+    save: vi.fn<DecisionRepository["save"]>(async (current, decision) => {
       notes = notes.map(item => item.path === current.path ? { ...item, decision } : item);
     }),
   };

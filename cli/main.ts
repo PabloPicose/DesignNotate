@@ -1,5 +1,5 @@
 import { runCli } from "./terminal";
-import { errorMessage } from "./metadata";
+import { errorMessage } from "../src/metadata";
 
 try {
   const result = await runCli(process.argv.slice(2));

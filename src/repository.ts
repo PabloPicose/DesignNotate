@@ -1,11 +1,31 @@
 import { App, getFrontMatterInfo, parseYaml, stringifyYaml, TFile } from "obsidian";
 import { getAPI } from "obsidian-dataview";
+import { z } from "zod";
 import { analyze, decisionSchema, snapshotOf } from "./domain";
 import type { Decision, DecisionNote } from "./domain";
 import { errorMessage, parseNoteMetadata, tagsSchema } from "./metadata";
 export { errorMessage } from "./metadata";
 
 export const DECISIONS_FOLDER = "Decisions";
+
+interface DataviewBridge {
+  version: { compare(operator: string, version: string): unknown };
+  index: { initialized: boolean };
+  pagePaths(query: string): unknown;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isCallable(value: unknown): value is (...args: unknown[]) => unknown {
+  return typeof value === "function";
+}
+
+function isDataviewBridge(value: unknown): value is DataviewBridge {
+  return isRecord(value) && isRecord(value.version) && isCallable(value.version.compare) &&
+    isRecord(value.index) && typeof value.index.initialized === "boolean" && isCallable(value.pagePaths);
+}
 
 export interface VaultState {
   notes: DecisionNote[];
@@ -31,10 +51,14 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     this.app = app;
   }
 
-  private requireDataview() {
-    const api = getAPI(this.app);
-    if (!api) throw new Error("Instala y activa Dataview para utilizar Designnotate.");
-    if (!api.version.compare(">=", "0.5.68")) {
+  private requireDataview(): DataviewBridge {
+    // Dataview's published declarations contain unresolved aliases.
+    const api: unknown = getAPI(this.app);
+    if (api === undefined || api === null) throw new Error("Instala y activa Dataview para utilizar Designnotate.");
+    if (!isDataviewBridge(api)) throw new Error("Dataview devolvió una API incompatible.");
+    const compatible = api.version.compare(">=", "0.5.68");
+    if (typeof compatible !== "boolean") throw new Error("Dataview devolvió una comparación de versión inválida.");
+    if (!compatible) {
       throw new Error("Designnotate requiere Dataview 0.5.68 o posterior.");
     }
     if (!api.index.initialized) throw new Error("Dataview está preparando su índice. Actualiza cuando termine.");
@@ -44,7 +68,11 @@ export class ObsidianDecisionRepository implements DecisionRepository {
   async load(): Promise<VaultState> {
     const api = this.requireDataview();
     const paths = new Set<string>();
-    for (const path of api.pagePaths(`"${DECISIONS_FOLDER}"`).array()) {
+    const collection = api.pagePaths(`"${DECISIONS_FOLDER}"`);
+    if (!isRecord(collection) || !isCallable(collection.array)) {
+      throw new Error("Dataview devolvió una colección de rutas inválida.");
+    }
+    for (const path of z.array(z.unknown()).parse(collection.array())) {
       if (typeof path !== "string") throw new Error("Dataview devolvió una ruta de nota inválida.");
       paths.add(path);
     }

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { stringify } from "yaml";
 import { z } from "zod";
 import { createDecision } from "./domain";
-import { readVault, runCli } from "./terminal";
+import { readVault, runCli } from "../cli/terminal";
 
 const directories: string[] = [];
 async function vault() {

@@ -1,10 +1,11 @@
 {
   "name": "designnotate",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Decisiones de diseño compartidas entre Obsidian y una IA externa.",
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "lint": "eslint src cli tests --max-warnings 0",
     "build": "npm run typecheck && node esbuild.config.mjs",
     "dev": "node esbuild.config.mjs --watch",
     "test": "vitest run",
@@ -25,10 +26,13 @@
   "devDependencies": {
     "@types/node": "^26.0.0",
     "esbuild": "^0.28.1",
+    "eslint": "^9.39.5",
+    "eslint-plugin-obsidianmd": "^0.6.0",
     "happy-dom": "^21.0.4",
     "obsidian": "^1.8.7",
     "obsidian-dataview": "^0.5.68",
-    "typescript": "latest",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.76.0",
     "vitest": "^4.0.0"
   },
   "license": "MIT"

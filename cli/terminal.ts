@@ -2,11 +2,11 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join, relative, resolve } from "node:path";
 import { parse } from "yaml";
 import { z } from "zod";
-import { contextReport } from "./context";
-import type { ContextQuery, SourceError } from "./context";
-import { changeImpact, revise } from "./domain";
-import type { DecisionNote } from "./domain";
-import { errorMessage, parseNoteMetadata, tagsSchema } from "./metadata";
+import { contextReport } from "../src/context";
+import type { ContextQuery, SourceError } from "../src/context";
+import { changeImpact, revise } from "../src/domain";
+import type { DecisionNote } from "../src/domain";
+import { errorMessage, parseNoteMetadata, tagsSchema } from "../src/metadata";
 
 const changeSchema = z.strictObject({
   id: z.string().min(1),

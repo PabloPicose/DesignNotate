@@ -64,7 +64,7 @@ export class DecisionView extends ItemView {
     if (!topics.includes(this.topic)) this.topic = topics[0] ?? "";
     if (topics.length) {
       new Setting(this.contentEl).setName("Tema").addDropdown(input => {
-        topics.forEach(topic => input.addOption(topic, topic));
+        topics.forEach(topic => { input.addOption(topic, topic); });
         input.setValue(this.topic).onChange(value => { this.topic = value; renderList(); });
       });
       new ButtonComponent(toolbar).setButtonText("Recorrer preguntas").setCta().onClick(() => {

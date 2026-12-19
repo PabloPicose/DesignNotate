@@ -144,7 +144,7 @@ export class QuestionnaireForm {
       explanation.createEl("summary", { text: "Ver dependencias" });
       evaluation.messages.forEach(message => explanation.createEl("p", { text: message }));
     }
-    fieldset.createEl("div", { text: "Respuesta", cls: "designnotate-answer-label" });
+    fieldset.createDiv({ text: "Respuesta", cls: "designnotate-answer-label" });
     if (decision.type === "text") {
       const input = fieldset.createEl("textarea", { attr: { "aria-label": "Respuesta" } });
       input.required = decision.required;
