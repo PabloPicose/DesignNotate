@@ -5,6 +5,7 @@ export interface ContextQuery {
   topic?: string;
   tags?: string[];
   ids?: string[];
+  ref?: string;
 }
 export interface SourceError {
   path: string;
@@ -20,11 +21,22 @@ const resolutions: Record<Diagnostic["code"], string[]> = {
 
 export function contextReport(
   notes: readonly DecisionNote[], sourceErrors: readonly SourceError[] = [], query: ContextQuery = {},
+  vaultTags: readonly string[] = [],
 ) {
   const analysis = analyze(notes);
+  const refMatches = query.ref
+    ? notes.filter(note => (note.references ?? []).some(reference =>
+      reference.kind === "requirement"
+        ? reference.id === query.ref
+        : reference.kind === "note"
+          ? reference.path === query.ref || reference.heading === query.ref
+          : `${reference.root}/${reference.path}` === query.ref ||
+            reference.symbol === query.ref))
+    : [];
   const matches = notes.filter(note =>
     (!query.topic || note.decision.topic.toLocaleLowerCase() === query.topic.toLocaleLowerCase()) &&
     (!query.ids || query.ids.includes(note.decision.id)) &&
+    (!query.ref || refMatches.includes(note)) &&
     (query.tags ?? []).every(tag => (note.tags ?? []).some(value => {
       const normalized = value.toLocaleLowerCase();
       const target = tag.replace(/^#/, "").toLocaleLowerCase();
@@ -74,6 +86,8 @@ export function contextReport(
     const decision = note.decision;
     return {
       path: note.path, schema: decision.schema, id: decision.id, topic: decision.topic, tags: note.tags ?? [],
+      references: note.references ?? [],
+      reference_statuses: note.referenceStatuses ?? [],
       selected: selected.has(note.path),
       roles: [
         ...(selected.has(note.path) ? ["selected"] : []),
@@ -87,6 +101,8 @@ export function contextReport(
       situation: evaluation.situation, messages: evaluation.messages,
       options: availableOptions(decision, notes), base_options: decision.options, options_when: decision.options_when,
       applicable_when: decision.applicable_when, reviewed_dependencies: decision.reviewed_dependencies,
+      review_when_changed: decision.review_when_changed,
+      reviewed_review_dependencies: decision.reviewed_review_dependencies,
       history_length: decision.history.length,
       dependencies: dependencyIds(decision).map(id => {
         const candidates = notes.filter(item => item.decision.id === id);
@@ -150,7 +166,21 @@ export function contextReport(
     ok: errors.length === 0 && !conflicts.some(conflict => conflict.severity === "error"),
     needs_attention: conflicts.some(conflict => conflict.severity === "warning"),
     selection: { topic: query.topic ?? null, tags: query.tags ?? [], matched: matches.map(note => note.path) },
+    reference_selection: query.ref ? {
+      ref: query.ref,
+      direct_matches: refMatches.map(note => ({ id: note.decision.id, path: note.path, topic: note.decision.topic })),
+      references: refMatches.flatMap(note => (note.references ?? []).filter(reference =>
+        reference.kind === "requirement"
+          ? reference.id === query.ref
+          : reference.kind === "note"
+            ? reference.path === query.ref || reference.heading === query.ref
+            : `${reference.root}/${reference.path}` === query.ref || reference.symbol === query.ref)),
+    } : null,
     total_decisions: notes.length,
+    vault_tag_index: {
+      coverage: ["all-vault YAML tags when supplied", "decision YAML tags", "Obsidian explicit/body tags when available"],
+      tags: [...new Set([...vaultTags, ...notes.flatMap(note => note.tags ?? [])])].sort(),
+    },
     topics, tag_index: tagIndex, decisions, conflicts, errors,
   };
 }

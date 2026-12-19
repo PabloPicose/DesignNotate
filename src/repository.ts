@@ -2,8 +2,10 @@ import { App, getFrontMatterInfo, parseYaml, stringifyYaml, TFile } from "obsidi
 import { getAPI } from "obsidian-dataview";
 import { z } from "zod";
 import { analyze, decisionSchema, snapshotOf } from "./domain";
-import type { Decision, DecisionNote } from "./domain";
+import type { Decision, DecisionNote, ReferenceStatus } from "./domain";
 import { errorMessage, parseNoteMetadata, tagsSchema } from "./metadata";
+import { decisionsFolderFrom } from "./config";
+import type { VaultConfig } from "./config";
 export { errorMessage } from "./metadata";
 
 export const DECISIONS_FOLDER = "Decisions";
@@ -30,6 +32,7 @@ function isDataviewBridge(value: unknown): value is DataviewBridge {
 export interface VaultState {
   notes: DecisionNote[];
   errors: { path: string; message: string }[];
+  vaultTags?: string[];
 }
 
 function readDecision(path: string, content: string): DecisionNote | undefined {
@@ -51,6 +54,16 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     this.app = app;
   }
 
+  private async config(): Promise<VaultConfig> {
+    const file = this.app.vault.getAbstractFileByPath("designnotate.json");
+    if (!(file instanceof TFile)) return decisionsFolderFrom({});
+    try {
+      return decisionsFolderFrom(JSON.parse(await this.app.vault.read(file)));
+    } catch (error) {
+      throw new Error(`Configuración designnotate.json inválida: ${errorMessage(error)}`);
+    }
+  }
+
   private requireDataview(): DataviewBridge {
     // Dataview's published declarations contain unresolved aliases.
     const api: unknown = getAPI(this.app);
@@ -67,8 +80,9 @@ export class ObsidianDecisionRepository implements DecisionRepository {
 
   async load(): Promise<VaultState> {
     const api = this.requireDataview();
+    const config = await this.config();
     const paths = new Set<string>();
-    const collection = api.pagePaths(`"${DECISIONS_FOLDER}"`);
+    const collection = api.pagePaths(`"${config.decisionsFolder}"`);
     if (!isRecord(collection) || !isCallable(collection.array)) {
       throw new Error("Dataview devolvió una colección de rutas inválida.");
     }
@@ -78,9 +92,12 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     }
     // Include not-yet-indexed notes so malformed or externally edited YAML is not hidden.
     for (const file of this.app.vault.getMarkdownFiles()) {
-      if (file.path.startsWith(`${DECISIONS_FOLDER}/`)) paths.add(file.path);
+      if (file.path.startsWith(`${config.decisionsFolder}/`) &&
+          !config.exclude.some(excluded => file.path === excluded || file.path.startsWith(`${excluded}/`))) {
+        paths.add(file.path);
+      }
     }
-    const state: VaultState = { notes: [], errors: [] };
+    const state: VaultState = { notes: [], errors: [], vaultTags: [] };
     await Promise.all([...paths].sort().map(async path => {
       const file = this.app.vault.getAbstractFileByPath(path);
       if (!(file instanceof TFile)) return;
@@ -94,20 +111,68 @@ export class ObsidianDecisionRepository implements DecisionRepository {
     }));
     state.notes.sort((left, right) => left.path.localeCompare(right.path));
     state.errors.sort((left, right) => left.path.localeCompare(right.path));
+    const metadataCache = this.app.metadataCache as unknown as { getTags?: () => Record<string, number> };
+    const cachedTags = metadataCache?.getTags?.() ?? {};
+    state.vaultTags = [...new Set([
+      ...Object.keys(cachedTags).map(tag => tag.replace(/^#/, "")),
+      ...state.notes.flatMap(note => note.tags ?? []),
+    ])].sort();
+    for (const note of state.notes) {
+      const statuses: ReferenceStatus[] = [];
+      for (const reference of note.references ?? []) {
+        if (reference.kind === "requirement") {
+          statuses.push({ kind: "requirement", reference, status: "requirement-unverified",
+            message: "El catálogo de requisitos no está disponible; la id no se verificó." });
+        } else if (reference.kind === "note") {
+          const file = this.app.vault.getAbstractFileByPath(reference.path);
+          if (!(file instanceof TFile)) {
+            const matches = this.app.vault.getMarkdownFiles().filter(candidate =>
+              candidate.path.split("/").at(-1)?.replace(/\.md$/i, "") ===
+              reference.path.split("/").at(-1)?.replace(/\.md$/i, ""));
+            statuses.push(matches.length > 1
+              ? { kind: "note", reference, status: "ambiguous", message: `Varias notas coinciden: ${matches.map(item => item.path).join(", ")}.` }
+              : { kind: "note", reference, status: "missing", location: reference.path, message: "Nota ausente." });
+          } else {
+            let message = "Nota encontrada.";
+            if (reference.heading) {
+              const content = await this.app.vault.read(file);
+              const escaped = reference.heading.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+              if (!new RegExp(`^#{1,6}\\s+${escaped}\\s*$`, "m").test(content)) {
+                statuses.push({ kind: "note", reference, status: "missing", location: reference.path,
+                  message: `Sección ausente: ${reference.heading}.` });
+                continue;
+              }
+              message = `Nota y sección «${reference.heading}» encontradas.`;
+            }
+            statuses.push({ kind: "note", reference, status: "found", location: reference.path, message });
+          }
+        } else {
+          const alias = config.externalRoots[reference.root];
+          statuses.push(alias
+            ? { kind: reference.kind, reference, status: "root-unverified",
+              message: "La raíz externa está autorizada, pero este adaptador no resuelve símbolos fuera del vault." }
+            : { kind: reference.kind, reference, status: "root-unverified",
+              message: `La raíz externa ${reference.root} no tiene permiso local.` });
+        }
+      }
+      note.referenceStatuses = statuses;
+    }
     return state;
   }
 
   async create(decision: Decision, tags: readonly string[] = []): Promise<void> {
+    const config = await this.config();
     const parsed = decisionSchema.parse(decision);
     const parsedTags = tagsSchema.parse(["decision", ...tags]);
     const state = await this.load();
-    const path = `${DECISIONS_FOLDER}/${parsed.id}.md`;
+    const path = `${config.decisionsFolder}/${parsed.id}.md`;
     const notes = [...state.notes, { path, decision: parsed }];
     const result = analyze(notes).evaluations.get(path);
     if (state.errors.length) throw new Error("Corrige las notas inválidas antes de crear decisiones.");
     if (result?.situation === "invalid") throw new Error(result.messages.join("\n"));
-    if (!this.app.vault.getAbstractFileByPath(DECISIONS_FOLDER)) {
-      await this.app.vault.createFolder(DECISIONS_FOLDER);
+    if (!this.app.vault.getAbstractFileByPath(config.decisionsFolder)) {
+      if (config.decisionsFolder === DECISIONS_FOLDER) await this.app.vault.createFolder(DECISIONS_FOLDER);
+      else throw new Error(`La carpeta configurada ${config.decisionsFolder} no existe.`);
     }
     await this.app.vault.create(path, `---\n${stringifyYaml({
       designnotate: parsed,

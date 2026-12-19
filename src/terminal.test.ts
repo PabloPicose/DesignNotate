@@ -77,4 +77,153 @@ describe("adaptador de terminal", () => {
     expect(result.exitCode).toBe(1);
     expect(result.output).toMatchObject({ errors: [expect.objectContaining({ path: "Decisions/enlace.md" })] });
   });
+
+  it("simula cambios múltiples sin escribir y rechaza revisiones contradictorias", async () => {
+    const path = await vault();
+    const engine = createDecision("storage.engine", "Storage", "Motor", "select", ["SQLite", "PostgreSQL"], []);
+    const client = createDecision("storage.client", "Storage", "Cliente", "select", ["psql", "DB Browser"], [],
+      "", [{ when: [{ decision: "storage.engine", equals: "PostgreSQL" }], options: ["psql"] }]);
+    await writeFile(join(path, "Decisions/storage.engine.md"), `---\n${stringify({ designnotate: engine })}---\n`);
+    await writeFile(join(path, "Decisions/storage.client.md"), `---\n${stringify({ designnotate: client })}---\n`);
+    const changesPath = join(path, "changes.json");
+    await writeFile(changesPath, JSON.stringify([
+      { id: "storage.engine", answer: "PostgreSQL", status: "accepted", revision: 1 },
+      { id: "storage.client", answer: "psql", status: "accepted", revision: 1 },
+    ]));
+    const result = await runCli(["preview", path, "--changes", changesPath]);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toMatchObject({
+      format: "designnotate-preview-multiple-v1",
+      writes: false,
+      steps: [
+        { id: "storage.engine", revision: 2 },
+        { id: "storage.client", revision: 2 },
+      ],
+    });
+    await writeFile(changesPath, JSON.stringify([
+      { id: "storage.engine", answer: "PostgreSQL", status: "accepted" },
+      { id: "storage.engine", answer: "SQLite", status: "accepted" },
+    ]));
+    await expect(runCli(["preview", path, "--changes", changesPath])).rejects.toThrow("dos cambios contradictorios");
+  });
+
+  it("usa una carpeta configurada y excluye explícitamente un índice", async () => {
+    const path = await vault();
+    await rm(join(path, "Decisions"), { recursive: true });
+    await mkdir(join(path, "Preguntas"));
+    await writeFile(join(path, "designnotate.json"), JSON.stringify({
+      decisionsFolder: "Preguntas", exclude: ["Preguntas/Índice.md"],
+    }));
+    const decision = createDecision("pregunta.unica", "Prueba", "¿Funciona?", "boolean", [], []);
+    await writeFile(join(path, "Preguntas/pregunta.md"), `---\n${stringify({ designnotate: decision })}---\n`);
+    await writeFile(join(path, "Preguntas/Índice.md"), "# Índice\n");
+    const result = await runCli(["context", path]);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toMatchObject({ total_decisions: 1 });
+  });
+
+  it("consulta una decisión por referencia estructurada", async () => {
+    const path = await vault();
+    const decision = createDecision("ops.backup", "Operaciones", "¿Cómo restaurar?", "text", [], []);
+    await writeFile(join(path, "Decisions/ops.backup.md"), `---\n${stringify({
+      designnotate: decision,
+      designnotate_refs: [{ kind: "requirement", id: "OPS-12" }],
+    })}---\n`);
+    const result = await runCli(["context", path, "--ref", "OPS-12"]);
+    expect(result.exitCode).toBe(0);
+    const report = z.object({
+      reference_selection: z.object({
+        direct_matches: z.array(z.object({ id: z.string(), path: z.string(), topic: z.string() })),
+      }),
+      decisions: z.array(z.object({
+        reference_statuses: z.array(z.object({ kind: z.string(), status: z.string(), message: z.string() })),
+      })),
+    }).parse(result.output);
+    expect(report.reference_selection.direct_matches).toEqual([
+      { id: "ops.backup", path: "Decisions/ops.backup.md", topic: "Operaciones" },
+    ]);
+    expect(report.decisions[0]?.reference_statuses[0]).toMatchObject({
+      kind: "requirement",
+      status: "requirement-unverified",
+    });
+  });
+
+  it("rechaza configuración inválida y rutas exteriores sin crear carpetas", async () => {
+    const path = await vault();
+    await writeFile(join(path, "designnotate.json"), JSON.stringify({ decisionsFolder: "../Preguntas" }));
+    await expect(runCli(["context", path])).rejects.toThrow("ruta relativa");
+
+    await writeFile(join(path, "designnotate.json"), JSON.stringify({
+      decisionsFolder: "Preguntas", exclude: ["../Indice.md"],
+    }));
+    await expect(runCli(["validate", path])).rejects.toThrow("exclusiones");
+
+    await writeFile(join(path, "designnotate.json"), JSON.stringify({ decisionsFolder: "Preguntas" }));
+    const result = await runCli(["validate", path]);
+    expect(result.exitCode).toBe(1);
+    const report = z.object({
+      errors: z.array(z.object({ path: z.string(), message: z.string() })),
+    }).parse(result.output);
+    expect(report.errors[0]?.path).toBe("Preguntas");
+    expect(report.errors[0]?.message).toContain("no existe");
+  });
+
+  it("rechaza una raíz configurada como enlace simbólico", async () => {
+    const path = await vault();
+    await rm(join(path, "Decisions"), { recursive: true });
+    await mkdir(join(path, "Real"));
+    await symlink(join(path, "Real"), join(path, "Preguntas"));
+    await writeFile(join(path, "designnotate.json"), JSON.stringify({ decisionsFolder: "Preguntas" }));
+    const result = await runCli(["validate", path]);
+    expect(result.exitCode).toBe(1);
+    const report = z.object({
+      errors: z.array(z.object({ path: z.string(), message: z.string() })),
+    }).parse(result.output);
+    expect(report.errors[0]?.path).toBe("Preguntas");
+    expect(report.errors[0]?.message).toContain("enlace simbólico");
+  });
+
+  it("detecta rutas de referencia ambiguas y fuera del vault", async () => {
+    const path = await vault();
+    await mkdir(join(path, "Manual"));
+    await mkdir(join(path, "Otra"));
+    await writeFile(join(path, "Manual/Operaciones.md"), "# Operaciones\n");
+    await writeFile(join(path, "Otra/Operaciones.md"), "# Operaciones\n");
+    const decision = createDecision("refs.demo", "Refs", "Referencia", "text", [], []);
+    await writeFile(join(path, "Decisions/refs.demo.md"), `---\n${stringify({
+      designnotate: decision,
+      designnotate_refs: [
+        { kind: "note", path: "Operaciones.md", heading: "Operaciones" },
+        { kind: "note", path: "../../outside.md" },
+      ],
+    })}---\n`);
+    const result = await runCli(["context", path]);
+    expect(result.exitCode).toBe(0);
+    const report = z.object({
+      decisions: z.array(z.object({
+        reference_statuses: z.array(z.object({ status: z.string(), message: z.string() })),
+      })),
+    }).parse(result.output);
+    expect(report.decisions[0]?.reference_statuses.map(status => status.status))
+      .toEqual(["ambiguous", "missing"]);
+  });
+
+  it("declara etiquetas fuera de la colección y las etiquetas solo en cuerpo", async () => {
+    const path = await vault();
+    await writeFile(join(path, "Notas.md"), `---\ntags: [design/storage/backup]\n---\n\nTexto con #ia/modelos\n`);
+    const decision = createDecision("tag.demo", "Etiquetas", "¿Se indexa?", "boolean", [], []);
+    await writeFile(join(path, "Decisions/tag.demo.md"), `---\n${stringify({ designnotate: decision, tags: ["decision", "diseno"] })}---\n`);
+    const result = await runCli(["context", path]);
+    expect(result.exitCode).toBe(0);
+    const report = z.object({
+      vault_tag_index: z.object({
+        coverage: z.array(z.string()),
+        tags: z.array(z.string()),
+      }),
+    }).parse(result.output);
+    expect(report.vault_tag_index.coverage.some(value => value.includes("YAML"))).toBe(true);
+    for (const tag of ["design/storage/backup", "ia/modelos", "diseno"]) {
+      expect(report.vault_tag_index.tags).toContain(tag);
+    }
+  });
 });

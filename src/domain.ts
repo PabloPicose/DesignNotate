@@ -18,6 +18,17 @@ const optionsRuleSchema = z.strictObject({
 });
 export const conditionsSchema = z.array(conditionSchema);
 export const optionsRulesSchema = z.array(optionsRuleSchema);
+export const reviewWhenChangedSchema = z.strictObject({
+  decision: identifier,
+  reason: z.string().trim().min(1),
+});
+export const reviewWhenChangedListSchema = z.array(reviewWhenChangedSchema);
+export const referenceSchema = z.union([
+  z.strictObject({ kind: z.literal("note"), path: z.string().trim().min(1), heading: z.string().trim().min(1).optional() }),
+  z.strictObject({ kind: z.enum(["code", "test"]), root: z.string().trim().min(1), path: z.string().trim().min(1), symbol: z.string().trim().min(1).optional() }),
+  z.strictObject({ kind: z.literal("requirement"), id: z.string().trim().min(1) }),
+]);
+export const referencesSchema = z.array(referenceSchema);
 
 const snapshotSchema = z.strictObject({
   revision: z.number().int().positive(),
@@ -29,7 +40,9 @@ const snapshotSchema = z.strictObject({
   options_when: z.array(optionsRuleSchema).default([]),
   required: z.boolean().default(true),
   applicable_when: z.array(conditionSchema),
+  review_when_changed: z.array(reviewWhenChangedSchema).default([]),
   reviewed_dependencies: z.record(identifier, z.number().int().positive()),
+  reviewed_review_dependencies: z.record(identifier, z.number().int().positive()).default({}),
   reason: z.string().trim().default(""),
 }).superRefine((value, ctx) => {
   if (value.type === "select" &&
@@ -52,6 +65,10 @@ const snapshotSchema = z.strictObject({
   const dependencies = value.applicable_when.map(condition => condition.decision);
   if (new Set(dependencies).size !== dependencies.length) {
     ctx.addIssue({ code: "custom", message: "No repitas una dependencia.", path: ["applicable_when"] });
+  }
+  const reviewDependencies = value.review_when_changed.map(review => review.decision);
+  if (new Set(reviewDependencies).size !== reviewDependencies.length) {
+    ctx.addIssue({ code: "custom", message: "No repitas una relación de revisión.", path: ["review_when_changed"] });
   }
 });
 
@@ -91,6 +108,16 @@ export interface DecisionNote {
   path: string;
   decision: Decision;
   tags?: string[];
+  references?: Reference[];
+  referenceStatuses?: ReferenceStatus[];
+}
+export type Reference = z.infer<typeof referenceSchema>;
+export interface ReferenceStatus {
+  kind: "note" | "code" | "test" | "requirement";
+  reference: Reference;
+  status: "found" | "missing" | "ambiguous" | "file-only" | "symbol-unverified" | "requirement-unverified" | "root-unverified";
+  location?: string;
+  message: string;
 }
 export interface Evaluation {
   situation: Situation;
@@ -121,7 +148,9 @@ export function snapshotOf(decision: Snapshot): Snapshot {
     })),
     required: decision.required,
     applicable_when: decision.applicable_when.map(condition => ({ ...condition })),
+    review_when_changed: decision.review_when_changed.map(review => ({ ...review })),
     reviewed_dependencies: { ...decision.reviewed_dependencies },
+    reviewed_review_dependencies: { ...decision.reviewed_review_dependencies },
     reason: decision.reason,
   };
 }
@@ -135,7 +164,10 @@ export function dependencyConditions(decision: Decision): Condition[] {
 }
 
 export function dependencyIds(decision: Decision): string[] {
-  return [...new Set(dependencyConditions(decision).map(condition => condition.decision))];
+  return [...new Set([
+    ...dependencyConditions(decision).map(condition => condition.decision),
+    ...decision.review_when_changed.map(review => review.decision),
+  ])];
 }
 
 export function availableOptions(decision: Decision, notes: readonly DecisionNote[]): string[] {
@@ -170,6 +202,11 @@ export function analyze(notes: readonly DecisionNote[]): Analysis {
         addError(note.path, "condition-type", `Condición incompatible con ${condition.decision}`, [condition.decision]);
       }
     }
+    for (const review of note.decision.review_when_changed) {
+      if (!byId.get(review.decision)) {
+        addError(note.path, "missing-dependency", `Origen de revisión inexistente: ${review.decision}`, [review.decision]);
+      }
+    }
   }
 
   const visited = new Set<string>();
@@ -184,8 +221,8 @@ export function analyze(notes: readonly DecisionNote[]): Analysis {
     }
     if (visited.has(note.path)) return;
     visiting.push(note);
-    for (const condition of dependencyConditions(note.decision)) {
-      const parent = byId.get(condition.decision);
+    for (const id of dependencyIds(note.decision)) {
+      const parent = byId.get(id);
       if (parent) visit(parent);
     }
     visiting.pop();
@@ -208,7 +245,7 @@ export function analyze(notes: readonly DecisionNote[]): Analysis {
     const blocked: string[] = [];
     const notApplicable: string[] = [];
     const stale: string[] = [];
-    for (const id of dependencyIds(note.decision)) {
+    for (const id of [...new Set(dependencyConditions(note.decision).map(condition => condition.decision))]) {
       const parent = byId.get(id);
       if (!parent) return finish("invalid", [`Dependencia inexistente: ${id}`]);
       const parentEvaluation = evaluate(parent);
@@ -223,9 +260,18 @@ export function analyze(notes: readonly DecisionNote[]): Analysis {
         stale.push(`Revisar la revisión ${parent.decision.revision} de ${id}`);
       }
     }
+    const reviewReasons: string[] = [];
+    for (const review of note.decision.review_when_changed) {
+      const parent = byId.get(review.decision);
+      if (!parent) return finish("invalid", [`Dependencia de revisión inexistente: ${review.decision}`]);
+      if (note.decision.reviewed_review_dependencies[review.decision] !== parent.decision.revision) {
+        reviewReasons.push(`${review.reason} (origen ${review.decision}, revisión ${parent.decision.revision})`);
+      }
+    }
+    stale.push(...reviewReasons);
     // A false prerequisite is sufficient to rule out an all-of form.
-    if (notApplicable.length) return finish("not-applicable", notApplicable);
-    if (blocked.length) return finish("blocked", blocked);
+    if (notApplicable.length) return finish("not-applicable", [...notApplicable, ...stale]);
+    if (blocked.length) return finish("blocked", [...blocked, ...stale]);
     const options = availableOptions(note.decision, notes);
     if (note.decision.type === "select" && !options.length) {
       return finish("not-applicable", ["No hay opciones para las respuestas actuales."]);
@@ -253,6 +299,7 @@ export function revise(
     revision: current.revision + 1,
     history: [...current.history, snapshotOf(current)],
     reviewed_dependencies: {},
+    reviewed_review_dependencies: {},
   };
   if (changes.status === "accepted") {
     const analysis = analyze(notes);
@@ -264,6 +311,14 @@ export function revise(
         throw new Error(`No se puede aceptar: resolver la condición de ${id}.`);
       }
       revised.reviewed_dependencies[id] = parent.decision.revision;
+    }
+    for (const review of current.review_when_changed) {
+      const parent = analysis.byId.get(review.decision);
+      if (!parent || analysis.evaluations.get(parent.path)?.situation !== "available" ||
+          parent.decision.status !== "accepted") {
+        throw new Error(`No se puede confirmar: el origen ${review.decision} debe ser vigente.`);
+      }
+      revised.reviewed_review_dependencies[review.decision] = parent.decision.revision;
     }
   }
   const parsed = decisionSchema.parse(revised);
@@ -298,6 +353,29 @@ export function createDecision(
     applicable_when: applicableWhen, options_when: optionsWhen, required, reviewed_dependencies: {},
     reason, history: [],
   });
+}
+
+export function relevantDecisionNotes(note: DecisionNote, notes: readonly DecisionNote[]): DecisionNote[] {
+  const selected = new Set<string>([note.path]);
+  const visitDependencies = (current: DecisionNote) => {
+    for (const id of dependencyIds(current.decision)) {
+      for (const parent of notes.filter(candidate => candidate.decision.id === id)) {
+        if (selected.has(parent.path)) continue;
+        selected.add(parent.path);
+        visitDependencies(parent);
+      }
+    }
+  };
+  const visitDependents = (current: DecisionNote) => {
+    for (const child of notes.filter(candidate => dependencyIds(candidate.decision).includes(current.decision.id))) {
+      if (selected.has(child.path)) continue;
+      selected.add(child.path);
+      visitDependents(child);
+    }
+  };
+  visitDependencies(note);
+  visitDependents(note);
+  return notes.filter(candidate => selected.has(candidate.path));
 }
 
 export interface ChangeImpact {

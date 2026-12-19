@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { analyze, availableOptions, changeImpact, createDecision, decisionSchema, orderedQuestions, revise, snapshotOf } from "./domain";
+import { analyze, availableOptions, changeImpact, createDecision, decisionSchema, orderedQuestions, relevantDecisionNotes, revise, snapshotOf } from "./domain";
 import type { Decision, DecisionNote } from "./domain";
 
 function note(decision: Decision): DecisionNote {
@@ -142,6 +142,80 @@ describe("formularios condicionales", () => {
 });
 
 describe("validación e historial", () => {
+  it("calcula el cierre relevante sin bloquear cambios ajenos al borrador", () => {
+    const parent = accept(employment(), true, [note(employment())]);
+    const child = accept(payday(), "Día 25", [note(parent), note(payday())]);
+    const unrelated = createDecision("extra.unrelacionado", "Otro", "¿Otra cosa?", "text", [], []);
+    const relevant = relevantDecisionNotes(note(child), [note(parent), note(child), note(unrelated)]);
+    expect(relevant.map(item => item.decision.id)).toEqual(["empleo.trabaja", "empleo.cobro"]);
+  });
+
+  it("marca una decisión para revisión por cambios externos independientes de sus opciones", () => {
+    let engine = createDecision("storage.engine", "Storage", "¿Qué motor?", "select", ["SQLite", "PostgreSQL"], []);
+    let restore = createDecision("ops.backup", "Operaciones", "¿Cómo restaurar?", "text", [], []);
+    restore = decisionSchema.parse({
+      ...restore,
+      review_when_changed: [{ decision: engine.id, reason: "El motor puede cambiar la restauración." }],
+    });
+    engine = accept(engine, "SQLite", [note(engine), note(restore)]);
+    restore = accept(restore, "Restaurar el archivo local", [note(engine), note(restore)]);
+    engine = accept(engine, "PostgreSQL", [note(engine), note(restore)]);
+    expect(situation(restore, [note(engine), note(restore)])).toBe("needs-review");
+    expect(situation(restore, [note(engine), note(restore)])).toBe("needs-review");
+    const confirmed = accept(restore, "Restaurar el archivo local", [note(engine), note(restore)]);
+    expect(confirmed.answer).toBe("Restaurar el archivo local");
+    expect(confirmed.revision).toBe(3);
+  });
+
+  it("R1-R6 conserva el historial, separa bloqueos y rechaza ciclos de revisión", () => {
+    let engine = createDecision("storage.engine", "Storage", "¿Qué motor?", "select", ["SQLite", "PostgreSQL"], []);
+    let restore = createDecision("ops.backup", "Operaciones", "¿Cómo restaurar?", "text", [], []);
+    restore = decisionSchema.parse({
+      ...restore,
+      review_when_changed: [{ decision: engine.id, reason: "El motor puede cambiar la restauración." }],
+    });
+    let client = createDecision("storage.client", "Storage", "¿Qué cliente?", "select", ["DB Browser", "psql"], []);
+    client = decisionSchema.parse({
+      ...client,
+      applicable_when: [{ decision: engine.id, equals: "PostgreSQL" }],
+    });
+
+    engine = accept(engine, "SQLite", [note(engine), note(restore), note(client)]);
+    restore = accept(restore, "Restaurar el archivo local", [note(engine), note(restore), note(client)]);
+    engine = accept(engine, "PostgreSQL", [note(engine), note(restore), note(client)]);
+    client = accept(client, "DB Browser", [note(engine), note(restore), note(client)]);
+
+    expect(situation(restore, [note(engine), note(restore), note(client)])).toBe("needs-review");
+    const confirmedRestore = accept(restore, "Restaurar el archivo local", [note(engine), note(restore), note(client)]);
+    expect(confirmedRestore.history.at(-1)?.answer).toBe("Restaurar el archivo local");
+    expect(situation(client, [note(engine), note(confirmedRestore), note(client)])).toBe("available");
+
+    engine = accept(engine, "SQLite", [note(engine), note(confirmedRestore), note(client)]);
+    expect(situation(confirmedRestore, [note(engine), note(confirmedRestore), note(client)])).toBe("needs-review");
+
+    const descendant = createDecision("ops.restore.test", "Operaciones", "¿Qué prueba ejecutar?", "text", [],
+      [{ decision: restore.id, equals: "Restaurar el archivo local" }]);
+    expect(situation(descendant, [note(engine), note(restore), note(descendant)])).not.toBe("available");
+
+    const missing = decisionSchema.parse({
+      ...restore, id: "ops.missing", review_when_changed: [{ decision: "no.existe", reason: "Origen ausente." }],
+    });
+    expect(situation(missing, [note(missing)])).toBe("invalid");
+
+    const self = decisionSchema.parse({
+      ...restore, id: "ops.self", review_when_changed: [{ decision: "ops.self", reason: "Autorreferencia." }],
+    });
+    expect(situation(self, [note(self)])).toBe("invalid");
+
+    const cycleA = decisionSchema.parse({
+      ...restore, id: "ops.a", review_when_changed: [{ decision: "ops.b", reason: "A depende de B." }],
+    });
+    const cycleB = decisionSchema.parse({
+      ...restore, id: "ops.b", review_when_changed: [{ decision: "ops.a", reason: "B depende de A." }],
+    });
+    expect(analyze([note(cycleA), note(cycleB)]).diagnostics.size).toBeGreaterThan(0);
+  });
+
   it("detecta referencias inexistentes, IDs duplicados y condiciones de tipo incorrecto", () => {
     const child = payday();
     expect(situation(child, [note(child)])).toBe("invalid");
@@ -163,6 +237,28 @@ describe("validación e historial", () => {
     expect(situation(first, notes)).toBe("invalid");
     expect(situation(second, notes)).toBe("invalid");
     expect(situation(child, notes)).toBe("blocked");
+  });
+
+  it("migra relaciones antiguas vacías y rechaza relaciones duplicadas", () => {
+    const engine = createDecision("storage.engine", "Storage", "Motor", "select", ["SQLite", "PostgreSQL"], []);
+    const restore = createDecision("ops.backup", "Operaciones", "Restaurar", "text", [], []);
+    const oldRestore = {
+      ...restore,
+      review_when_changed: undefined,
+      reviewed_review_dependencies: undefined,
+    };
+    const migrated = decisionSchema.parse(oldRestore);
+    expect(migrated.review_when_changed).toEqual([]);
+    expect(migrated.reviewed_review_dependencies).toEqual({});
+
+    const duplicated = {
+      ...restore,
+      review_when_changed: [
+        { decision: engine.id, reason: "Primer motivo." },
+        { decision: engine.id, reason: "Segundo motivo." },
+      ],
+    };
+    expect(decisionSchema.safeParse(duplicated).success).toBe(false);
   });
 
   it("rechaza respuestas incompatibles, selecciones inválidas e historiales incompletos", () => {

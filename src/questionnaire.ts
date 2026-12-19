@@ -1,7 +1,7 @@
 import { ButtonComponent, Modal } from "obsidian";
 import type { App } from "obsidian";
 import {
-  analyze, availableOptions, changeImpact, orderedQuestions, revise,
+  analyze, availableOptions, changeImpact, orderedQuestions, relevantDecisionNotes, revise,
 } from "./domain";
 import type { ChangeImpact, Decision, DecisionNote } from "./domain";
 import { errorMessage } from "./metadata";
@@ -268,7 +268,7 @@ export class QuestionnaireForm {
     this.current = current;
     const revised = this.candidate(current, status);
     const impact = changeImpact(current, revised, notes);
-    const baseline = JSON.stringify(notes);
+    const baseline = JSON.stringify(relevantDecisionNotes(current, notes));
     this.renderImpact(impact);
     if (impact.length && (current.decision.answer !== null || impact.some(item => item.answer !== null))) {
       this.confirmationEl?.empty();
@@ -293,7 +293,7 @@ export class QuestionnaireForm {
   ): Promise<void> {
     const latest = await this.readState();
     if (this.closed) return;
-    if (JSON.stringify(latest) !== baseline) {
+    if (JSON.stringify(relevantDecisionNotes(current, latest)) !== baseline) {
       throw new Error("El diseño cambió mientras revisabas los efectos. Vuelve a pulsar Guardar.");
     }
     if (revised !== current.decision) await this.repository.save(current, revised);

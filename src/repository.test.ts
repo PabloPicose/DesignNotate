@@ -77,7 +77,12 @@ vi.mock("obsidian", async () => {
 
 function write(decision: Decision): string {
   const path = `Decisions/${decision.id}.md`;
-  state.files.set(path, `---\n${stringify({ designnotate: decision, tags: ["decision", "externa"], other: "conservar" })}---\n\nTexto de diseño.\n`);
+  state.files.set(path, `---\n${stringify({
+    designnotate: decision,
+    tags: ["decision", "externa"],
+    designnotate_refs: [{ kind: "requirement", id: "REQ-1" }],
+    other: "conservar",
+  })}---\n\nTexto de diseño.\n`);
   return path;
 }
 
@@ -97,6 +102,23 @@ beforeEach(() => {
 });
 
 describe("adaptador de Obsidian", () => {
+  it("usa una carpeta compartida y rechaza una configuración insegura", async () => {
+    const repository = new ObsidianDecisionRepository(new App());
+    state.files.set("designnotate.json", JSON.stringify({
+      decisionsFolder: "Preguntas",
+      exclude: ["Preguntas/Índice.md"],
+    }));
+    state.files.set("Preguntas/pregunta.md", `---\n${stringify({
+      designnotate: decision(),
+      tags: ["decision"],
+    })}---\n`);
+    const loaded = await repository.load();
+    expect(loaded.notes.map(note => note.path)).toEqual(["Preguntas/pregunta.md"]);
+
+    state.files.set("designnotate.json", JSON.stringify({ decisionsFolder: "../Preguntas" }));
+    await expect(repository.load()).rejects.toThrow("ruta relativa");
+  });
+
   it("exige Dataview activo, compatible y con el índice listo", async () => {
     const repository = new ObsidianDecisionRepository(new App());
     state.enabled = false;
@@ -172,6 +194,7 @@ describe("adaptador de Obsidian", () => {
     const metadata = z.record(z.string(), z.unknown()).parse(parse(match?.[1] ?? ""));
     expect(metadata.tags).toEqual(["decision", "externa"]);
     expect(metadata.other).toBe("conservar");
+    expect(metadata.designnotate_refs).toEqual([{ kind: "requirement", id: "REQ-1" }]);
     expect(content.endsWith("\nTexto de diseño.\n")).toBe(true);
     const stored = decisionSchema.parse(metadata.designnotate);
     expect(stored.answer).toBe(false);

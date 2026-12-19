@@ -50,6 +50,28 @@ an actionable error when a requirement is missing. It does not install Dataview
 automatically. The terminal tools work with Obsidian closed and do not need
 Dataview.
 
+When JavaScript is enabled, DataviewJS can read the local read-only API:
+
+```js
+const report = await window.designnotate.context();
+dv.table(
+  ["ID", "Ruta", "Situación", "Respuesta", "Vigente"],
+  report.decisions
+    .filter(decision => decision.status === "accepted")
+    .map(decision => [
+      decision.id,
+      decision.path,
+      decision.situation,
+      decision.answer === null ? "Sin respuesta" : String(decision.answer),
+      decision.usable,
+    ]),
+);
+```
+
+The API is read-only, but only the built-in view or this report is required:
+Dataview is not required to load or validate decisions. The view also provides
+a "Solo vigentes" filter and a retry action when loading fails.
+
 ## Topics, tags, and dependencies
 
 A **topic** groups related questions, such as `Storage` or `Developer tools`.
@@ -63,6 +85,16 @@ and tag indexes.
 
 All dependency conditions are exact, typed comparisons. `true` is different
 from `"true"`, and `false` is different from an unanswered `null`.
+
+An accepted decision can also declare `review_when_changed` when a change to
+another answer should trigger a review even if the answer and its options remain
+valid. Each entry contains the source decision ID and a reason. Confirmation
+requires the source decision to be usable and records the source revision
+without confirming descendant decisions automatically.
+
+Use top-level `designnotate_refs` metadata to associate a decision with notes,
+source files, tests, or requirement IDs. References do not change the semantic
+answer and are preserved when the decision is revised.
 
 ## Questions inside a document
 
@@ -133,6 +165,7 @@ directory, not its `Decisions/` subdirectory. Quote paths containing spaces.
 | `context VAULT --tag TAG` | Filter by YAML tag, including its descendants. Repeat for AND filters. | No |
 | `validate VAULT` | Validate the entire decision graph. | No |
 | `preview VAULT --change FILE` | Simulate an answer/status change to an existing decision. | No |
+| `preview VAULT --changes FILE` | Simulate a list of ordered changes without writing files. | No |
 | `--help` | Return command help as JSON. | No |
 
 ```sh
@@ -140,6 +173,7 @@ node dist/cli.mjs --help
 node dist/cli.mjs context /path/to/vault
 node dist/cli.mjs context /path/to/vault --topic "Storage"
 node dist/cli.mjs context /path/to/vault --tag design
+node dist/cli.mjs context /path/to/vault --ref OPS-12
 node dist/cli.mjs context /path/to/vault --topic "Storage" --tag design/storage --tag decision
 node dist/cli.mjs validate /path/to/vault
 node dist/cli.mjs preview /path/to/vault --change /path/to/change.json
@@ -188,7 +222,18 @@ such as `design` also matches `design/storage`. No matches produce an empty
 selection, not a fallback to the entire vault. Related decisions and global
 structural errors can still be included.
 
-The CLI reads all decision notes under `Decisions/` to validate the global graph;
+By default the CLI reads all decision notes under `Decisions/`. A vault can
+override the collection in `designnotate.json`:
+
+```json
+{"decisionsFolder":"Preguntas","exclude":["Preguntas/Índice.md"],"externalRoots":{"source":"../codigo-ficticio"}}
+```
+
+The plugin and CLI use the same discovery rule. A missing configured folder is
+reported and is not silently replaced. Removing the configuration restores
+`Decisions/`; configuration only changes discovery, never moves or deletes files.
+
+The CLI reads the configured collection to validate the global graph;
 filters reduce the returned decision context, not the files read. Global indexes
 are still returned. The CLI does not read arbitrary design-document bodies into
 its context report.

@@ -4,10 +4,32 @@ import { DecisionView, report, VIEW_TYPE } from "./ui";
 import { DocumentQuestions, insertTopicQuestions } from "./embedded";
 import { embedSchema } from "./document";
 import { errorMessage } from "./metadata";
+import { contextReport } from "./context";
+import type { ContextQuery } from "./context";
+
+interface DesignnotateLocalApi {
+  context(query?: ContextQuery): Promise<ReturnType<typeof contextReport>>;
+}
+
+declare global {
+  interface Window {
+    designnotate?: DesignnotateLocalApi;
+  }
+}
 
 export default class DesignnotatePlugin extends Plugin {
+  onunload(): void {
+    delete window.designnotate;
+  }
+
   async onload(): Promise<void> {
     const repository = new ObsidianDecisionRepository(this.app);
+    window.designnotate = {
+      context: async (query: ContextQuery = {}) => {
+        const state = await repository.load();
+        return contextReport(state.notes, state.errors, query, state.vaultTags ?? []);
+      },
+    };
     this.registerView(VIEW_TYPE, leaf => new DecisionView(leaf, repository));
     this.addRibbonIcon("list-tree", "Abrir Designnotate", () => { void this.openView().catch(report); });
     this.addCommand({

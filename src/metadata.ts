@@ -1,5 +1,5 @@
 import { z, ZodError } from "zod";
-import { decisionSchema } from "./domain";
+import { decisionSchema, referencesSchema } from "./domain";
 import type { DecisionNote } from "./domain";
 
 export const tagsSchema = z.union([
@@ -20,6 +20,7 @@ export function parseNoteMetadata(path: string, value: unknown): DecisionNote | 
     path,
     decision: decisionSchema.parse(metadata.designnotate),
     tags: tagsSchema.parse(metadata.tags),
+    references: referencesSchema.parse(metadata.designnotate_refs ?? []),
   };
 }
 

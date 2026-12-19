@@ -23,6 +23,7 @@ export class DecisionView extends ItemView {
   private generation = 0;
   private filter = "";
   private topic = "";
+  private currentOnly = false;
 
   constructor(leaf: WorkspaceLeaf, repository: DecisionRepository) {
     super(leaf);
@@ -60,6 +61,10 @@ export class DecisionView extends ItemView {
       new CreateDecisionModal(this, this.repository).open();
     });
     new ButtonComponent(toolbar).setButtonText("Actualizar").onClick(() => { void this.refresh(); });
+    new ButtonComponent(toolbar).setButtonText(this.currentOnly ? "Mostrar todas" : "Solo vigentes").onClick(() => {
+      this.currentOnly = !this.currentOnly;
+      void this.refresh();
+    });
     const topics = [...new Set(state.notes.map(note => note.decision.topic))].sort();
     if (!topics.includes(this.topic)) this.topic = topics[0] ?? "";
     if (topics.length) {
@@ -87,7 +92,9 @@ export class DecisionView extends ItemView {
       const selected = state.notes.filter(note =>
         note.decision.topic === this.topic &&
         `${note.decision.topic} ${(note.tags ?? []).map(tag => `#${tag}`).join(" ")} ${note.decision.id} ${note.decision.question}`.toLocaleLowerCase()
-          .includes(this.filter.toLocaleLowerCase()));
+          .includes(this.filter.toLocaleLowerCase()) &&
+        (!this.currentOnly || (note.decision.status === "accepted" &&
+          analysis.evaluations.get(note.path)?.situation === "available")));
       if (!selected.length) list.createEl("p", { text: "No hay decisiones que mostrar." });
       for (const note of selected) {
         const evaluation = analysis.evaluations.get(note.path);
@@ -98,6 +105,15 @@ export class DecisionView extends ItemView {
         summary.createSpan({ text: situationLabels[evaluation.situation], cls: "designnotate-badge" });
         card.createEl("p", { text: `${note.decision.topic} · ${note.decision.id} · r${note.decision.revision}` });
         if (note.tags?.length) card.createEl("p", { text: note.tags.map(tag => `#${tag}`).join(" "), cls: "designnotate-tags" });
+        if (note.references?.length) {
+          card.createEl("p", {
+            text: `Referencias: ${note.references.map(reference =>
+              reference.kind === "requirement" ? `requisito ${reference.id}` :
+                reference.kind === "note"
+                  ? `nota ${reference.path}${reference.heading ? `#${reference.heading}` : ""}`
+                  : `${reference.kind} ${reference.root}/${reference.path}${reference.symbol ? `#${reference.symbol}` : ""}`).join(", ")}`,
+          });
+        }
         card.createEl("p", {
           text: `${situationLabels[evaluation.situation]} · ${statusLabels[note.decision.status]}`,
           cls: evaluation.situation === "invalid" ? "designnotate-error" : "designnotate-status",
@@ -112,6 +128,20 @@ export class DecisionView extends ItemView {
         new ButtonComponent(actions).setButtonText("Formulario")
           .setDisabled(note.decision.answer === null && !["available", "needs-review"].includes(evaluation.situation))
           .onClick(() => { new QuestionnaireModal(this, this.repository, note.decision.topic, note.decision.id).open(); });
+        const copyReport = new ButtonComponent(actions).setButtonText("Copiar informe IA");
+        copyReport.onClick(() => {
+          const brief = [
+            `${note.decision.id} r${note.decision.revision}`,
+            `situación=${evaluation.situation}`,
+            `status=${note.decision.status}`,
+            `usable=${note.decision.status === "accepted" && evaluation.situation === "available"}`,
+            `respuesta=${JSON.stringify(note.decision.answer)}`,
+            `ruta=${note.path}`,
+            ...evaluation.messages.map(message => `causa=${message}`),
+            ...(note.references ?? []).map(reference => `referencia=${JSON.stringify(reference)}`),
+          ].join("\n");
+          void navigator.clipboard.writeText(brief).catch(error => report(error));
+        });
         if (note.decision.history.length) {
           const details = card.createEl("details");
           details.createEl("summary", { text: "Historial" });
@@ -142,8 +172,16 @@ class CreateDecisionModal extends Modal {
     markRequired(idSetting.nameEl);
     const topicSetting = new Setting(this.contentEl).setName("Tema").addText(input => input.onChange(value => { topic = value; }));
     markRequired(topicSetting.nameEl);
+    const tagOptions = this.contentEl.createEl("datalist", { attr: { id: "designnotate-tag-options" } });
+    const metadataCache = this.view.app.metadataCache as unknown as { getTags?: () => Record<string, number> };
+    for (const tag of Object.keys(metadataCache?.getTags?.() ?? {}).sort()) {
+      tagOptions.createEl("option", { attr: { value: tag.replace(/^#/, "") } });
+    }
     new Setting(this.contentEl).setName("Etiquetas").setDesc("Separadas por espacios o comas; admite etiquetas jerárquicas.")
-      .addText(input => input.onChange(value => { tags = value; }));
+      .addText(input => {
+        input.inputEl.setAttribute("list", "designnotate-tag-options");
+        input.onChange(value => { tags = value; });
+      });
     const questionSetting = new Setting(this.contentEl).setName("Pregunta").addText(input => input.onChange(value => { question = value; }));
     markRequired(questionSetting.nameEl);
     new Setting(this.contentEl).setName("Tipo").addDropdown(input => input
